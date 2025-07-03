@@ -1,0 +1,20 @@
+--- a/wgengine/router/osrouter/router_userspace_bsd.go
++++ b/wgengine/router/osrouter/router_userspace_bsd.go
+@@ -146,7 +146,7 @@ func (r *userspaceBSDRouter) Set(cfg *router.Config) (reterr error) {
+ 
+ 	newRoutes := make(map[netip.Prefix]bool)
+ 	for _, route := range cfg.Routes {
+-		if runtime.GOOS != "darwin" && route == tsaddr.TailscaleULARange() {
++		if runtime.GOOS != "darwin" && runtime.GOOS != "ios" && route == tsaddr.TailscaleULARange() {
+ 			// Because we added the interface address as a /48 above,
+ 			// the kernel already created the Tailscale ULA route
+ 			// implicitly. We mustn't try to add/delete it ourselves.
+@@ -161,7 +161,7 @@ func (r *userspaceBSDRouter) Set(cfg *router.Config) (reterr error) {
+ 			nip := net.IP.Mask(net.Mask)
+ 			nstr := fmt.Sprintf("%v/%d", nip, route.Bits())
+ 			del := "del"
+-			if version.OS() == "macOS" {
++			if version.OS() == "macOS" || version.OS() == "iOS" {
+ 				del = "delete"
+ 			}
+ 			routedel := []string{"route", "-q", "-n",

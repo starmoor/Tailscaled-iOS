@@ -1,0 +1,80 @@
+#!/bin/sh
+set -eu
+
+# Resolve real filesystem prefix (external Go binaries do not have roothide vroot).
+resolve_root() {
+    if command -v jbroot >/dev/null 2>&1; then
+        jbroot / | sed 's:/*$::'
+    elif [ -d /var/jb/usr/libexec/tailscale-ios ]; then
+        printf '/var/jb\n'
+    else
+        printf '\n'
+    fi
+}
+
+REAL_ROOT="$(resolve_root)"
+LIBEXEC="${REAL_ROOT}/usr/libexec/tailscale-ios"
+STATE_DIR="${REAL_ROOT}/var/lib/tailscale"
+RUN_DIR="${REAL_ROOT}/var/run"
+SOCKET="${RUN_DIR}/tailscaled.sock"
+ENV_FILE="${REAL_ROOT}/etc/tailscale-ios.env"
+
+export PATH="${REAL_ROOT}/usr/sbin:${REAL_ROOT}/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export GOMEMLIMIT="${GOMEMLIMIT:-40MiB}"
+export GOGC="${GOGC:-25}"
+export TS_DEBUG_DISABLE_PORTLIST="true"
+
+# Optional user overrides (e.g. GOMEMLIMIT, GOGC, TAILSCALED_EXTRA_ARGS)
+if [ -r "$ENV_FILE" ]; then
+    # shellcheck disable=SC1090
+    . "$ENV_FILE"
+fi
+
+mkdir -p "$STATE_DIR" "$RUN_DIR"
+chmod 700 "$STATE_DIR"
+rm -f "$SOCKET"
+
+GUARD_PID=""
+DAEMON_PID=""
+
+cleanup() {
+    if [ -n "$GUARD_PID" ]; then
+        kill "$GUARD_PID" 2>/dev/null || true
+    fi
+    if [ -n "$DAEMON_PID" ]; then
+        kill "$DAEMON_PID" 2>/dev/null || true
+        wait "$DAEMON_PID" 2>/dev/null || true
+    fi
+    rm -f "$SOCKET"
+}
+trap cleanup INT TERM HUP
+
+ROUTE_BIN="${REAL_ROOT}/usr/sbin/route"
+if [ ! -x "$ROUTE_BIN" ]; then
+    ROUTE_BIN="$(command -v route 2>/dev/null || printf 'route')"
+fi
+
+if [ -x "${LIBEXEC}/tailscale-route-guard" ]; then
+    "${LIBEXEC}/tailscale-route-guard" --route-bin "$ROUTE_BIN" &
+    GUARD_PID=$!
+fi
+
+# shellcheck disable=SC2086
+"${LIBEXEC}/tailscaled" \
+    --tun=utun \
+    --statedir="$STATE_DIR" \
+    --socket="$SOCKET" \
+    --no-logs-no-support \
+    ${TAILSCALED_EXTRA_ARGS:-} &
+DAEMON_PID=$!
+
+set +e
+wait "$DAEMON_PID"
+RC=$?
+set -e
+
+if [ -n "$GUARD_PID" ]; then
+    kill "$GUARD_PID" 2>/dev/null || true
+    wait "$GUARD_PID" 2>/dev/null || true
+fi
+exit "$RC"

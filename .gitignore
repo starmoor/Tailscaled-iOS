@@ -1,0 +1,9 @@
+.DS_Store
+.theos/
+packages/
+build/
+dist/
+vendor/
+*.deb
+*.o
+*.d

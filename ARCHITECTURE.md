@@ -8,6 +8,7 @@
 | --- | --- |
 | `Makefile` | 拉取上游 Tailscale（`v1.106.5`）、应用补丁、交叉编译裁剪版 `tailscaled`/`tailscale` 与 `tailscale-route-guard`，编排 rootless/roothide 打包 |
 | `patches/0001-ios-bsd-router.patch` | 修复上游 `wgengine/router/osrouter/router_userspace_bsd.go` 在 `GOOS=ios` 下跳过 ULA 路由与误用 `route del`（应为 `route delete`）的问题 |
+| `patches/0002-ios-noop-dns.patch` | 在 `GOOS=ios` 下让 `net/dns.NewOSConfigurator` 返回 `NewNoopManager()`，避免调用不存在的 `/usr/sbin/scutil` 并保护小火箭 Fake-IP DNS |
 | `watchdog/main.c` | 原生 C 路由守护 `tailscale-route-guard`，订阅 `com.apple.system.config.network_change`，防抖后校验并恢复 `100.64.0.0/10` 与 `fd7a:115c:a1e0::/48` 内核路由 |
 | `daemon/com.starmoor.tailscale-ios.plist` | root 态 LaunchDaemon 模板（`RunAtLoad` + `KeepAlive`） |
 | `daemon/tailscaled-wrapper.sh` | 解析 roothide `jbroot` / rootless `/var/jb` 真实路径，补齐 `PATH`（供 `ifconfig`/`route` 使用），配置 `GOMEMLIMIT`/`GOGC`，拉起 `tailscale-route-guard` 与 `tailscaled` |

@@ -1,0 +1,20 @@
+--- a/net/dns/manager_darwin.go
++++ b/net/dns/manager_darwin.go
+@@ -9,6 +9,7 @@ import (
+ 	"io/fs"
+ 	"os"
+ 	"os/exec"
++	"runtime"
+ 	"strconv"
+ 	"strings"
+ 
+@@ -27,6 +28,9 @@ import (
+ //
+ // The health tracker, bus and the knobs may be nil and are ignored on this platform.
+ func NewOSConfigurator(logf logger.Logf, _ *health.Tracker, _ *eventbus.Bus, _ policyclient.Client, _ *controlknobs.Knobs, ifName string) (OSConfigurator, error) {
++	if runtime.GOOS == "ios" {
++		return NewNoopManager()
++	}
+ 	return &darwinConfigurator{
+ 		logf:           logf,
+ 		ifName:         ifName,

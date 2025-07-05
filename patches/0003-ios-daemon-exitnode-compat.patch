@@ -1,0 +1,61 @@
+--- a/cmd/tailscaled/tailscaled.go
++++ b/cmd/tailscaled/tailscaled.go
+@@ -76,7 +76,7 @@ func defaultTunName() string {
+ 		return "tun"
+ 	case "windows":
+ 		return "Tailscale"
+-	case "darwin":
++	case "darwin", "ios":
+ 		// "utun" is recognized by wireguard-go/tun/tun_darwin.go
+ 		// as a magic value that uses/creates any free number.
+ 		return "utun"
+@@ -836,7 +836,7 @@ func handleSubnetsInNetstack() bool {
+ 		return true
+ 	}
+ 	switch runtime.GOOS {
+-	case "windows", "darwin", "openbsd", "solaris", "illumos":
++	case "windows", "darwin", "ios", "openbsd", "solaris", "illumos":
+ 		// Enable on Windows and tailscaled-on-macOS (this doesn't
+ 		// affect the GUI clients).
+ 		return true
+--- a/net/netmon/state.go
++++ b/net/netmon/state.go
+@@ -571,7 +571,7 @@ func isTailscaleInterface(name string, ips []netip.Prefix) bool {
+ 	// early in the startup process.  The non-sandboxed app does not.
+ 	// TODO (barnstar):  If Wireguard created the tun device on darwin, it should know the name and it should
+ 	// be explicitly set instead checking addresses here.
+-	if runtime.GOOS == "darwin" && strings.HasPrefix(name, "utun") && hasTailscaleIP(ips) {
++	if (runtime.GOOS == "darwin" || runtime.GOOS == "ios") && strings.HasPrefix(name, "utun") && hasTailscaleIP(ips) {
+ 		return true
+ 	}
+ 
+--- a/net/dns/resolver/tsdns.go
++++ b/net/dns/resolver/tsdns.go
+@@ -522,14 +522,14 @@ func (r *Resolver) handleExitNodeDNSQuery(ctx context.Context, from netip.AddrPo
+ 	switch runtime.GOOS {
+ 	default:
+ 		return nil, errors.New("unsupported exit node OS")
+-	case "windows", "android":
++	case "windows", "android", "ios":
+ 		return handleExitNodeDNSQueryWithNetPkg(ctx, r.logf, nil, resp)
+ 	case "darwin":
+ 		// /etc/resolv.conf is a lie and only says one upstream DNS
+ 		// but for now that's probably good enough. Later we'll
+ 		// want to blend in everything from scutil --dns.
+ 		fallthrough
+-	case "linux", "freebsd", "openbsd", "illumos", "solaris", "ios":
++	case "linux", "freebsd", "openbsd", "illumos", "solaris":
+ 		nameserver, err := stubResolverForOS()
+ 		if err != nil {
+ 			r.logf("stubResolverForOS: %v", err)
+--- a/safesocket/safesocket.go
++++ b/safesocket/safesocket.go
+@@ -186,7 +186,7 @@ func PlatformUsesPeerCreds() bool {
+ // runtime.GOOS value instead of using the current one.
+ func GOOSUsesPeerCreds(goos string) bool {
+ 	switch goos {
+-	case "linux", "darwin", "freebsd", "solaris", "illumos":
++	case "linux", "darwin", "ios", "freebsd", "solaris", "illumos":
+ 		return true
+ 	}
+ 	return false

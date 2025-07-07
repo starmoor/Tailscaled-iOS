@@ -69,8 +69,12 @@ GO_IOS_ENV := \
 TAILSCALED_BIN := $(BUILD_DIR)/tailscaled
 TAILSCALE_BIN  := $(BUILD_DIR)/tailscale
 GUARD_BIN      := $(BUILD_DIR)/tailscale-route-guard
+HELPER_BIN     := $(BUILD_DIR)/taildesk-helper
+APP_DIR        := $(BUILD_DIR)/TailDesk.app
+APP_BIN        := $(APP_DIR)/TailDesk
+APP_SRCS       := $(wildcard app/*.m)
 
-.PHONY: all fetch patch binaries deb-rootless deb-roothide deb clean
+.PHONY: all fetch patch binaries app deb-rootless deb-roothide deb clean
 
 all: binaries
 
@@ -105,7 +109,24 @@ $(GUARD_BIN): watchdog/main.c | $(BUILD_DIR)
 	@echo "[*] Building tailscale-route-guard (iOS $(ARCH))..."
 	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(IOS_MIN) -O2 -Wall -Wextra -o $@ $<
 
-binaries: $(TAILSCALED_BIN) $(TAILSCALE_BIN) $(GUARD_BIN)
+$(HELPER_BIN): helper/taildesk-helper.c | $(BUILD_DIR)
+	@echo "[*] Building taildesk-helper (iOS $(ARCH))..."
+	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(IOS_MIN) -O2 -Wall -Wextra -o $@ $<
+
+$(APP_BIN): $(APP_SRCS) app/Info.plist | $(BUILD_DIR)
+	@echo "[*] Building TailDesk.app (iOS $(ARCH))..."
+	@mkdir -p "$(APP_DIR)"
+	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(IOS_MIN) \
+		-fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter \
+		-framework Foundation -framework UIKit -framework CoreGraphics -framework CoreImage -framework QuartzCore \
+		$(APP_SRCS) -o "$@"
+	@cp app/Info.plist "$(APP_DIR)/Info.plist"
+	@printf 'APPL????' > "$(APP_DIR)/PkgInfo"
+	@python3 scripts/gen-icon.py "$(APP_DIR)"
+
+app: $(APP_BIN)
+
+binaries: $(TAILSCALED_BIN) $(TAILSCALE_BIN) $(GUARD_BIN) $(HELPER_BIN) $(APP_BIN)
 
 deb-rootless:
 	./packaging/build-deb.sh rootless

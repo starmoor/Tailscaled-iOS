@@ -1,0 +1,393 @@
+#import "TDDevicesViewController.h"
+#import "TDLocalAPIClient.h"
+#import "TDLocalization.h"
+#import "TDModels.h"
+
+#pragma mark - TDPeerDetailViewController
+
+@interface TDPeerDetailViewController : UITableViewController
+@property (nonatomic, strong) TDPeer *peer;
+@property (nonatomic, strong) NSMutableArray<TDPingResult *> *pingHistory;
+@property (nonatomic, assign) BOOL pinging;
+@property (nonatomic, assign) BOOL pingInFlight;
+@property (nonatomic, strong, nullable) NSTimer *pingTimer;
+- (instancetype)initWithPeer:(TDPeer *)peer;
+@end
+
+@implementation TDPeerDetailViewController
+
+- (instancetype)initWithPeer:(TDPeer *)peer {
+    if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) {
+        _peer = peer;
+        _pingHistory = [NSMutableArray array];
+    }
+    return self;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = self.peer.displayName;
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self stopPing];
+}
+
+- (void)dealloc {
+    [self stopPing];
+}
+
+- (void)startPing {
+    if (self.pinging || self.peer.ipv4.length == 0) return;
+    self.pinging = YES;
+    [self sendOnePing];
+    __weak typeof(self) weakSelf = self;
+    self.pingTimer = [NSTimer scheduledTimerWithTimeInterval:1.2 repeats:YES block:^(NSTimer * _Nonnull t) {
+        [weakSelf sendOnePing];
+    }];
+    [self.tableView reloadData];
+}
+
+- (void)stopPing {
+    self.pinging = NO;
+    [self.pingTimer invalidate];
+    self.pingTimer = nil;
+    [self.tableView reloadData];
+}
+
+- (void)sendOnePing {
+    if (self.pingInFlight || self.peer.ipv4.length == 0) return;
+    self.pingInFlight = YES;
+    NSString *targetIP = self.peer.ipv4.length > 0 ? self.peer.ipv4 : self.peer.ipv6;
+    __weak typeof(self) weakSelf = self;
+    [[TDLocalAPIClient shared] pingIP:targetIP completion:^(TDPingResult *result, NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.pingInFlight = NO;
+        TDPingResult *entry = result;
+        if (!entry) {
+            entry = [TDPingResult new];
+            entry.ip = targetIP;
+            entry.errorMessage = error.localizedDescription ?: @"error";
+            entry.isTimeout = YES;
+        }
+        [self.pingHistory insertObject:entry atIndex:0];
+        if (self.pingHistory.count > 30) {
+            [self.pingHistory removeLastObject];
+        }
+        [self.tableView reloadData];
+    }];
+}
+
+- (NSString *)pingSummaryText {
+    if (self.pingHistory.count == 0) return @"—";
+    NSInteger okCount = 0;
+    double sum = 0.0, minMs = 1e9, latest = -1.0;
+    for (TDPingResult *r in self.pingHistory) {
+        if (r.errorMessage.length == 0) {
+            okCount++;
+            sum += r.latencyMs;
+            if (r.latencyMs < minMs) minMs = r.latencyMs;
+            if (latest < 0) latest = r.latencyMs;
+        }
+    }
+    NSInteger total = (NSInteger)self.pingHistory.count;
+    double loss = total > 0 ? (100.0 * (double)(total - okCount) / (double)total) : 0.0;
+    if (okCount == 0) {
+        return [NSString stringWithFormat:@"%@ %.0f%% (%ld)", TDLoc(@"ping.loss"), loss, (long)total];
+    }
+    return [NSString stringWithFormat:@"%@ %.1fms · %@ %.1fms · %@ %.1fms · %@ %.0f%%",
+            TDLoc(@"ping.latest"), latest,
+            TDLoc(@"ping.avg"), sum / (double)okCount,
+            TDLoc(@"ping.min"), minMs,
+            TDLoc(@"ping.loss"), loss];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return self.peer.isSelf ? 3 : 4;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (section == 0) return TDLoc(@"section.peer_info");
+    if (section == 1) return TDLoc(@"section.peer_conn");
+    if (section == 2) return TDLoc(@"section.peer_routes");
+    return TDLoc(@"section.ping");
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (section == 0) return 5;
+    if (section == 1) return 4;
+    if (section == 2) return 2;
+    return 2 + (NSInteger)MIN(self.pingHistory.count, (NSUInteger)8);
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.section == 0) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+        cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        if (indexPath.row == 0) {
+            cell.textLabel.text = TDLoc(@"field.ipv4");
+            cell.detailTextLabel.text = self.peer.ipv4.length > 0 ? self.peer.ipv4 : @"—";
+            cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
+        } else if (indexPath.row == 1) {
+            cell.textLabel.text = TDLoc(@"field.ipv6");
+            cell.detailTextLabel.text = self.peer.ipv6.length > 0 ? self.peer.ipv6 : @"—";
+            cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
+        } else if (indexPath.row == 2) {
+            cell.textLabel.text = TDLoc(@"field.magicdns");
+            cell.detailTextLabel.text = self.peer.dnsName.length > 0 ? self.peer.dnsName : @"—";
+        } else if (indexPath.row == 3) {
+            cell.textLabel.text = TDLoc(@"field.os");
+            cell.detailTextLabel.text = self.peer.os.length > 0 ? self.peer.os : @"—";
+        } else {
+            cell.textLabel.text = TDLoc(@"field.owner");
+            cell.detailTextLabel.text = self.peer.ownerName.length > 0 ? self.peer.ownerName : @"—";
+        }
+        return cell;
+    }
+
+    if (indexPath.section == 1) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        if (indexPath.row == 0) {
+            cell.textLabel.text = TDLoc(@"field.conn_type");
+            if (self.peer.curAddr.length > 0) {
+                cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ (%@)", TDLoc(@"field.direct"), self.peer.curAddr];
+                cell.detailTextLabel.textColor = [UIColor systemGreenColor];
+            } else if (self.peer.relay.length > 0) {
+                cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ (%@)", TDLoc(@"field.relay"), [self.peer.relay uppercaseString]];
+                cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
+            } else {
+                cell.detailTextLabel.text = TDLoc(@"field.idle");
+            }
+        } else if (indexPath.row == 1) {
+            cell.textLabel.text = TDLoc(@"field.last_seen");
+            cell.detailTextLabel.text = self.peer.online ? TDLoc(@"field.online_status") : [TDFormatters formatRelativeISO:self.peer.lastSeenISO];
+        } else if (indexPath.row == 2) {
+            cell.textLabel.text = TDLoc(@"field.rx_tx");
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ / %@",
+                                         [TDFormatters formatBytes:self.peer.rxBytes],
+                                         [TDFormatters formatBytes:self.peer.txBytes]];
+        } else {
+            cell.textLabel.text = TDLoc(@"field.key_expiry");
+            cell.detailTextLabel.text = [TDFormatters formatRelativeISO:self.peer.keyExpiryISO];
+        }
+        return cell;
+    }
+
+    if (indexPath.section == 2) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        if (indexPath.row == 0) {
+            cell.textLabel.text = TDLoc(@"field.routes");
+            NSMutableArray *list = [self.peer.primaryRoutes mutableCopy];
+            if (self.peer.exitNodeOption) [list insertObject:@"Exit Node" atIndex:0];
+            cell.detailTextLabel.text = list.count > 0 ? [list componentsJoinedByString:@", "] : @"—";
+        } else {
+            cell.textLabel.text = TDLoc(@"field.tags");
+            cell.detailTextLabel.text = self.peer.tags.count > 0 ? [self.peer.tags componentsJoinedByString:@", "] : @"—";
+        }
+        return cell;
+    }
+
+    /* Section 3: Live Disco Ping */
+    if (indexPath.row == 0) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.textLabel.text = self.pinging ? TDLoc(@"ping.pause") : TDLoc(@"ping.start");
+        cell.textLabel.textColor = self.pinging ? [UIColor systemOrangeColor] : [UIColor systemBlueColor];
+        cell.imageView.image = [UIImage systemImageNamed:self.pinging ? @"pause.circle.fill" : @"waveform.path.ecg"];
+        return cell;
+    }
+    if (indexPath.row == 1) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.textLabel.text = [self pingSummaryText];
+        cell.textLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightMedium];
+        cell.textLabel.numberOfLines = 0;
+        return cell;
+    }
+    TDPingResult *r = self.pingHistory[indexPath.row - 2];
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    cell.textLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
+    cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
+    if (r.errorMessage.length > 0) {
+        cell.textLabel.text = r.isTimeout ? TDLoc(@"ping.timeout") : r.errorMessage;
+        cell.textLabel.textColor = [UIColor systemRedColor];
+        cell.detailTextLabel.text = @"—";
+    } else {
+        NSString *via = r.endpoint.length > 0
+            ? [NSString stringWithFormat:@"%@ %@", TDLoc(@"field.direct"), r.endpoint]
+            : [NSString stringWithFormat:@"DERP %@", r.derpRegionCode.length > 0 ? [r.derpRegionCode uppercaseString] : @"?"];
+        cell.textLabel.text = via;
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"%.1f ms", r.latencyMs];
+        cell.detailTextLabel.textColor = r.endpoint.length > 0 ? [UIColor systemGreenColor] : [UIColor systemOrangeColor];
+    }
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 0 && indexPath.row <= 2) {
+        NSString *val = (indexPath.row == 0) ? self.peer.ipv4 : (indexPath.row == 1 ? self.peer.ipv6 : self.peer.dnsName);
+        if (val.length > 0) {
+            [UIPasteboard generalPasteboard].string = val;
+            [TDUI showToast:TDLoc(@"toast.copied") inView:self.navigationController.view];
+        }
+    } else if (indexPath.section == 3 && indexPath.row == 0) {
+        if (self.pinging) [self stopPing];
+        else [self startPing];
+    }
+}
+
+@end
+
+#pragma mark - TDDevicesViewController
+
+@interface TDDevicesViewController () <UISearchResultsUpdating>
+@property (nonatomic, strong, nullable) TDPeer *selfPeer;
+@property (nonatomic, copy) NSArray<TDPeer *> *allPeers;
+@property (nonatomic, copy) NSArray<TDPeer *> *filteredPeers;
+@property (nonatomic, strong) UISearchController *searchController;
+@end
+
+@implementation TDDevicesViewController
+
+- (instancetype)init {
+    return [super initWithStyle:UITableViewStyleInsetGrouped];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.navigationController.navigationBar.prefersLargeTitles = YES;
+    self.title = TDLoc(@"tab.devices");
+    self.allPeers = @[];
+    self.filteredPeers = @[];
+
+    self.searchController = [[UISearchController alloc] initWithSearchResultsController:nil];
+    self.searchController.searchResultsUpdater = self;
+    self.searchController.obscuresBackgroundDuringPresentation = NO;
+    self.searchController.searchBar.placeholder = TDLoc(@"search.placeholder");
+    self.navigationItem.searchController = self.searchController;
+    self.definesPresentationContext = YES;
+
+    UIRefreshControl *rc = [UIRefreshControl new];
+    [rc addTarget:self action:@selector(refreshData) forControlEvents:UIControlEventValueChanged];
+    self.refreshControl = rc;
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(onSettingsChanged)
+                                                 name:TDSettingsDidChangeNotification
+                                               object:nil];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)onSettingsChanged {
+    self.title = TDLoc(@"tab.devices");
+    self.searchController.searchBar.placeholder = TDLoc(@"search.placeholder");
+    [self.tableView reloadData];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self refreshData];
+}
+
+- (void)refreshData {
+    __weak typeof(self) weakSelf = self;
+    [[TDLocalAPIClient shared] fetchStatus:^(TDStatus *status, NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        [self.refreshControl endRefreshing];
+        if (!error && status) {
+            self.selfPeer = status.selfPeer;
+            self.allPeers = status.peers ?: @[];
+        } else {
+            self.selfPeer = nil;
+            self.allPeers = @[];
+        }
+        [self applyFilter];
+    }];
+}
+
+- (void)applyFilter {
+    NSString *q = [self.searchController.searchBar.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].lowercaseString;
+    if (q.length == 0) {
+        self.filteredPeers = self.allPeers;
+    } else {
+        NSMutableArray<TDPeer *> *out = [NSMutableArray array];
+        for (TDPeer *p in self.allPeers) {
+            if ([p.displayName.lowercaseString containsString:q] ||
+                [p.dnsName.lowercaseString containsString:q] ||
+                [p.ipv4.lowercaseString containsString:q] ||
+                [p.os.lowercaseString containsString:q] ||
+                [p.ownerName.lowercaseString containsString:q]) {
+                [out addObject:p];
+            }
+        }
+        self.filteredPeers = out;
+    }
+    [self.tableView reloadData];
+}
+
+- (void)updateSearchResultsForSearchController:(UISearchController *)searchController {
+    [self applyFilter];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
+    return self.selfPeer ? 2 : 1;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (self.selfPeer && section == 0) return TDLoc(@"field.self");
+    return [NSString stringWithFormat:@"%@ (%lu)", TDLoc(@"tab.devices"), (unsigned long)self.filteredPeers.count];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (self.selfPeer && section == 0) return 1;
+    return (NSInteger)self.filteredPeers.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    TDPeer *peer = (self.selfPeer && indexPath.section == 0) ? self.selfPeer : self.filteredPeers[indexPath.row];
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"PeerCell"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"PeerCell"];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    }
+
+    NSMutableString *title = [peer.displayName mutableCopy];
+    if (peer.exitNodeOption) {
+        [title appendFormat:@"  [%@]", TDLoc(@"field.exit_badge")];
+    }
+    cell.textLabel.text = title;
+    cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+
+    NSString *conn = peer.curAddr.length > 0 ? TDLoc(@"field.direct")
+                   : (peer.relay.length > 0 ? [NSString stringWithFormat:@"DERP %@", [peer.relay uppercaseString]] : @"");
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    if (peer.ipv4.length > 0) [parts addObject:peer.ipv4];
+    if (peer.os.length > 0) [parts addObject:peer.os];
+    if (conn.length > 0) [parts addObject:conn];
+    else if (!peer.online && peer.lastSeenISO.length > 0) [parts addObject:[TDFormatters formatRelativeISO:peer.lastSeenISO]];
+    cell.detailTextLabel.text = [parts componentsJoinedByString:@" · "];
+    cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+
+    cell.imageView.image = [UIImage systemImageNamed:@"circle.fill"];
+    cell.imageView.tintColor = peer.online ? [UIColor systemGreenColor] : [UIColor systemGray3Color];
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    TDPeer *peer = (self.selfPeer && indexPath.section == 0) ? self.selfPeer : self.filteredPeers[indexPath.row];
+    TDPeerDetailViewController *detail = [[TDPeerDetailViewController alloc] initWithPeer:peer];
+    [self.navigationController pushViewController:detail animated:YES];
+}
+
+@end

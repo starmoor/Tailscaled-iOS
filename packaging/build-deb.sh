@@ -8,8 +8,9 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET="${1:-roothide}"
-VERSION="0.1.0"
-PKG_ID="com.starmoor.tailscale-ios"
+VERSION="0.2.0"
+PKG_ID="com.starmoor.taildesk"
+DAEMON_LABEL="com.starmoor.tailscale-ios"
 BUILD_ARCH="arm64"
 
 case "$TARGET" in
@@ -27,7 +28,7 @@ case "$TARGET" in
         ;;
 esac
 
-echo "[*] Building binaries for ARCH=$BUILD_ARCH ($TARGET)..."
+echo "[*] Building binaries & TailDesk.app for ARCH=$BUILD_ARCH ($TARGET)..."
 make -C "$ROOT_DIR" ARCH="$BUILD_ARCH" binaries
 
 STAGE="$ROOT_DIR/dist/stage-$TARGET"
@@ -35,6 +36,7 @@ OUT_DEB="$ROOT_DIR/dist/${PKG_ID}_${VERSION}_${DEB_ARCH}.deb"
 rm -rf "$STAGE"
 mkdir -p \
     "$STAGE/DEBIAN" \
+    "$STAGE${PREFIX}/Applications" \
     "$STAGE${PREFIX}/usr/bin" \
     "$STAGE${PREFIX}/usr/libexec/tailscale-ios" \
     "$STAGE${PREFIX}/usr/share/tailscale-ios/entitlements" \
@@ -43,10 +45,13 @@ mkdir -p \
     "$STAGE${PREFIX}/var/log" \
     "$STAGE${PREFIX}/var/run"
 
-for b in tailscaled tailscale tailscale-route-guard; do
+for b in tailscaled tailscale tailscale-route-guard taildesk-helper; do
     cp "$ROOT_DIR/build/$BUILD_ARCH/$b" "$STAGE${PREFIX}/usr/libexec/tailscale-ios/$b"
     chmod 0755 "$STAGE${PREFIX}/usr/libexec/tailscale-ios/$b"
 done
+
+cp -R "$ROOT_DIR/build/$BUILD_ARCH/TailDesk.app" "$STAGE${PREFIX}/Applications/TailDesk.app"
+chmod 0755 "$STAGE${PREFIX}/Applications/TailDesk.app/TailDesk"
 
 cp "$ROOT_DIR/daemon/tailscaled-wrapper.sh" "$STAGE${PREFIX}/usr/libexec/tailscale-ios/tailscaled-wrapper.sh"
 chmod 0755 "$STAGE${PREFIX}/usr/libexec/tailscale-ios/tailscaled-wrapper.sh"
@@ -62,9 +67,9 @@ cp "$ROOT_DIR/entitlements/tailscale-ios.plist" \
 chmod 0644 "$STAGE${PREFIX}/usr/share/tailscale-ios/entitlements/tailscale-ios.plist"
 
 sed "s|__PREFIX__|${PREFIX}|g" \
-    "$ROOT_DIR/daemon/com.starmoor.tailscale-ios.plist" \
-    > "$STAGE${PREFIX}/Library/LaunchDaemons/${PKG_ID}.plist"
-chmod 0644 "$STAGE${PREFIX}/Library/LaunchDaemons/${PKG_ID}.plist"
+    "$ROOT_DIR/daemon/${DAEMON_LABEL}.plist" \
+    > "$STAGE${PREFIX}/Library/LaunchDaemons/${DAEMON_LABEL}.plist"
+chmod 0644 "$STAGE${PREFIX}/Library/LaunchDaemons/${DAEMON_LABEL}.plist"
 
 sign_bin() {
     local ent="$1"
@@ -73,28 +78,36 @@ sign_bin() {
 }
 
 if command -v ldid >/dev/null 2>&1; then
-    echo "[*] Pre-signing binaries with host ldid..."
-    for b in tailscaled tailscale tailscale-route-guard; do
+    echo "[*] Pre-signing binaries & TailDesk.app with host ldid..."
+    for b in tailscaled tailscale tailscale-route-guard taildesk-helper; do
         sign_bin "$ROOT_DIR/entitlements/tailscale-ios.plist" \
                  "$STAGE${PREFIX}/usr/libexec/tailscale-ios/$b"
     done
+    sign_bin "$ROOT_DIR/entitlements/tailscale-ios.plist" \
+             "$STAGE${PREFIX}/Applications/TailDesk.app/TailDesk"
 else
     echo "[!] Warning: ldid not found on build host; binaries will be signed on device in postinst." >&2
 fi
 
+# Set setuid bit after signing
+chmod 4755 "$STAGE${PREFIX}/usr/libexec/tailscale-ios/taildesk-helper"
+
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: ${PKG_ID}
-Name: tailscale-ios
+Name: TailDesk
 Version: ${VERSION}
 Architecture: ${DEB_ARCH}
 Maintainer: Starmoor
 Section: Networking
 Depends: ldid, network-cmds
-Description: Resident Tailscale daemon and route guard for jailbroken iOS
- Runs a trimmed tailscaled LaunchDaemon directly on a kernel utun interface,
- bypassing the iOS single-NEPacketTunnelProvider VPN slot limit so Tailscale
- can coexist with Shadowrocket and other VPN proxy apps.
- Includes a lightweight Darwin network_change route watchdog for 100.64.0.0/10.
+Conflicts: com.starmoor.tailscale-ios
+Replaces: com.starmoor.tailscale-ios
+Description: Resident Tailscale daemon, route guard, and native control app for jailbroken iOS
+ Runs a trimmed tailscaled LaunchDaemon (v1.106.5) directly on a kernel utun
+ interface, bypassing the iOS single-NEPacketTunnelProvider VPN slot limit so
+ Tailscale coexists cleanly with Shadowrocket and other VPN proxy apps.
+ Includes a native UIKit control app (TailDesk), Exit Node support, and a
+ Darwin network_change route watchdog for 100.64.0.0/10.
 EOF
 chmod 0644 "$STAGE/DEBIAN/control"
 
@@ -105,20 +118,27 @@ PREFIX="__PREFIX__"
 LABEL="com.starmoor.tailscale-ios"
 ENT="${PREFIX}/usr/share/tailscale-ios/entitlements/tailscale-ios.plist"
 LIBEXEC="${PREFIX}/usr/libexec/tailscale-ios"
+APP="${PREFIX}/Applications/TailDesk.app"
 PLIST="${PREFIX}/Library/LaunchDaemons/${LABEL}.plist"
 LDID_BIN="${PREFIX}/usr/bin/ldid"
 [ -x "$LDID_BIN" ] || LDID_BIN="$(command -v ldid 2>/dev/null || true)"
 
 if [ -n "$LDID_BIN" ] && [ -x "$LDID_BIN" ]; then
-    for b in tailscaled tailscale tailscale-route-guard; do
+    for b in tailscaled tailscale tailscale-route-guard taildesk-helper; do
         "$LDID_BIN" -Cadhoc -S"$ENT" "${LIBEXEC}/${b}" || true
     done
+    "$LDID_BIN" -Cadhoc -S"$ENT" "${APP}/TailDesk" || true
 fi
+
+chown 0:0 "${LIBEXEC}/taildesk-helper" 2>/dev/null || true
+chmod 4755 "${LIBEXEC}/taildesk-helper"
 
 chmod 0644 "$PLIST"
 chown 0:0 "$PLIST" 2>/dev/null || true
 mkdir -p "${PREFIX}/var/lib/tailscale" "${PREFIX}/var/log" "${PREFIX}/var/run"
 chmod 0700 "${PREFIX}/var/lib/tailscale"
+
+uicache -p "$APP" >/dev/null 2>&1 || true
 
 if [ "$1" = "configure" ]; then
     launchctl bootout "system/${LABEL}" 2>/dev/null || true
@@ -142,6 +162,19 @@ exit 0
 EOF
 sed -i '' "s|__PREFIX__|${PREFIX}|g" "$STAGE/DEBIAN/prerm"
 chmod 0755 "$STAGE/DEBIAN/prerm"
+
+cat > "$STAGE/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+PREFIX="__PREFIX__"
+APP="${PREFIX}/Applications/TailDesk.app"
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    uicache -u "$APP" >/dev/null 2>&1 || true
+fi
+exit 0
+EOF
+sed -i '' "s|__PREFIX__|${PREFIX}|g" "$STAGE/DEBIAN/postrm"
+chmod 0755 "$STAGE/DEBIAN/postrm"
 
 mkdir -p "$ROOT_DIR/dist"
 if command -v dpkg-deb >/dev/null 2>&1; then

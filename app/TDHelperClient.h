@@ -1,0 +1,33 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface TDHelperResult : NSObject
+@property (nonatomic, assign) int exitCode;
+@property (nonatomic, copy) NSString *stdoutString;
+@property (nonatomic, copy) NSString *stderrString;
+@end
+
+@interface TDHelperClient : NSObject
+
++ (instancetype)shared;
+
+- (void)runArgs:(NSArray<NSString *> *)args
+          stdin:(nullable NSData *)stdinData
+     completion:(void (^)(TDHelperResult *result))completion;
+
+- (void)daemonAction:(NSString *)action completion:(void (^)(BOOL ok, NSString * _Nullable err))completion;
+- (void)routeCheck:(void (^)(BOOL ok, NSString *output))completion;
+- (void)setPort:(NSInteger)port completion:(void (^)(BOOL ok, NSString * _Nullable err))completion;
+- (void)getDaemonInfo:(void (^)(BOOL running, NSInteger port))completion;
+- (void)readLog:(NSString *)which lines:(NSInteger)lines completion:(void (^)(NSString *content))completion;
+- (void)clearLog:(NSString *)which completion:(void (^)(BOOL ok, NSString * _Nullable err))completion;
+
+- (void)localAPIWithMethod:(NSString *)method
+                      path:(NSString *)path
+                      body:(nullable NSData *)body
+                completion:(void (^)(NSInteger statusCode, NSData * _Nullable bodyData, NSError * _Nullable error))completion;
+
+@end
+
+NS_ASSUME_NONNULL_END

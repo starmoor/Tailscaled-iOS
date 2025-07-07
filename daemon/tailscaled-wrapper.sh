@@ -54,9 +54,15 @@ if [ ! -x "$ROUTE_BIN" ]; then
     ROUTE_BIN="$(command -v route 2>/dev/null || printf 'route')"
 fi
 
+GUARD_LOG="${REAL_ROOT}/var/log/tailscale-route-guard.log"
 if [ -x "${LIBEXEC}/tailscale-route-guard" ]; then
-    "${LIBEXEC}/tailscale-route-guard" --route-bin "$ROUTE_BIN" &
+    "${LIBEXEC}/tailscale-route-guard" --route-bin "$ROUTE_BIN" >>"$GUARD_LOG" 2>&1 &
     GUARD_PID=$!
+fi
+
+PORT_ARG=""
+if [ -n "${TAILSCALED_PORT:-}" ] && [ "${TAILSCALED_PORT}" != "0" ]; then
+    PORT_ARG="--port=${TAILSCALED_PORT}"
 fi
 
 # shellcheck disable=SC2086
@@ -65,6 +71,7 @@ fi
     --statedir="$STATE_DIR" \
     --socket="$SOCKET" \
     --no-logs-no-support \
+    ${PORT_ARG} \
     ${TAILSCALED_EXTRA_ARGS:-} &
 DAEMON_PID=$!
 

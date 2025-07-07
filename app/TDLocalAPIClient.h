@@ -1,0 +1,28 @@
+#import <Foundation/Foundation.h>
+#import "TDModels.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface TDLocalAPIClient : NSObject
+
++ (instancetype)shared;
+
+/* Direct Unix socket calls (fast, zero-fork, PermitRead) */
+- (void)fetchStatus:(void (^)(TDStatus * _Nullable status, NSError * _Nullable error))completion;
+- (void)fetchPrefs:(void (^)(TDPrefs * _Nullable prefs, NSError * _Nullable error))completion;
+- (void)pingIP:(NSString *)ip completion:(void (^)(TDPingResult * _Nullable result, NSError * _Nullable error))completion;
+
+/* Privileged LocalAPI calls routed via setuid-root taildesk-helper (PermitWrite) */
+- (void)patchPrefs:(NSDictionary *)maskedPrefs completion:(void (^)(TDPrefs * _Nullable prefs, NSError * _Nullable error))completion;
+- (void)setWantRunning:(BOOL)running completion:(void (^)(NSError * _Nullable error))completion;
+- (void)startLoginInteractive:(void (^)(NSError * _Nullable error))completion;
+- (void)logout:(void (^)(NSError * _Nullable error))completion;
+
+- (void)fetchProfiles:(void (^)(NSArray<TDProfile *> * _Nullable profiles, NSString * _Nullable currentID, NSError * _Nullable error))completion;
+- (void)switchProfile:(NSString *)profileID completion:(void (^)(NSError * _Nullable error))completion;
+- (void)addProfile:(void (^)(NSError * _Nullable error))completion;
+- (void)deleteProfile:(NSString *)profileID completion:(void (^)(NSError * _Nullable error))completion;
+
+@end
+
+NS_ASSUME_NONNULL_END

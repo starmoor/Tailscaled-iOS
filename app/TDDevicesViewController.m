@@ -40,7 +40,7 @@
 }
 
 - (void)startPing {
-    if (self.pinging || self.peer.ipv4.length == 0) return;
+    if (self.pinging || (self.peer.ipv4.length == 0 && self.peer.ipv6.length == 0)) return;
     self.pinging = YES;
     [self sendOnePing];
     __weak typeof(self) weakSelf = self;
@@ -58,9 +58,10 @@
 }
 
 - (void)sendOnePing {
-    if (self.pingInFlight || self.peer.ipv4.length == 0) return;
-    self.pingInFlight = YES;
+    if (self.pingInFlight) return;
     NSString *targetIP = self.peer.ipv4.length > 0 ? self.peer.ipv4 : self.peer.ipv6;
+    if (targetIP.length == 0) return;
+    self.pingInFlight = YES;
     __weak typeof(self) weakSelf = self;
     [[TDLocalAPIClient shared] pingIP:targetIP completion:^(TDPingResult *result, NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
@@ -105,6 +106,21 @@
             TDLoc(@"ping.loss"), loss];
 }
 
+- (NSString *)copyablePeerFieldAtTag:(NSInteger)tag {
+    if (tag == 0) return self.peer.ipv4 ?: @"";
+    if (tag == 1) return self.peer.ipv6 ?: @"";
+    if (tag == 2) return self.peer.dnsName ?: @"";
+    if (tag == 100) return [self.peer.primaryRoutes componentsJoinedByString:@", "] ?: @"";
+    return @"";
+}
+
+- (void)onCopyPeerField:(UIButton *)sender {
+    NSString *val = [self copyablePeerFieldAtTag:sender.tag];
+    if (val.length > 0) {
+        [TDUI copyText:val inView:self.navigationController.view];
+    }
+}
+
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return self.peer.isSelf ? 3 : 4;
 }
@@ -127,21 +143,22 @@
     if (indexPath.section == 0) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
         cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        if (indexPath.row == 0) {
-            cell.textLabel.text = TDLoc(@"field.ipv4");
-            cell.detailTextLabel.text = self.peer.ipv4.length > 0 ? self.peer.ipv4 : @"—";
+        if (indexPath.row <= 2) {
+            NSString *val = [self copyablePeerFieldAtTag:indexPath.row];
             cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
-        } else if (indexPath.row == 1) {
-            cell.textLabel.text = TDLoc(@"field.ipv6");
-            cell.detailTextLabel.text = self.peer.ipv6.length > 0 ? self.peer.ipv6 : @"—";
-            cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
-        } else if (indexPath.row == 2) {
-            cell.textLabel.text = TDLoc(@"field.magicdns");
-            cell.detailTextLabel.text = self.peer.dnsName.length > 0 ? self.peer.dnsName : @"—";
+            cell.detailTextLabel.text = val.length > 0 ? val : @"—";
+            if (indexPath.row == 0) cell.textLabel.text = TDLoc(@"field.ipv4");
+            else if (indexPath.row == 1) cell.textLabel.text = TDLoc(@"field.ipv6");
+            else cell.textLabel.text = TDLoc(@"field.magicdns");
+            if (val.length > 0) {
+                cell.accessoryView = [TDUI copyAccessoryWithTarget:self action:@selector(onCopyPeerField:) tag:indexPath.row];
+            }
         } else if (indexPath.row == 3) {
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.text = TDLoc(@"field.os");
             cell.detailTextLabel.text = self.peer.os.length > 0 ? self.peer.os : @"—";
         } else {
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.text = TDLoc(@"field.owner");
             cell.detailTextLabel.text = self.peer.ownerName.length > 0 ? self.peer.ownerName : @"—";
         }
@@ -157,14 +174,18 @@
                 cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ (%@)", TDLoc(@"field.direct"), self.peer.curAddr];
                 cell.detailTextLabel.textColor = [UIColor systemGreenColor];
             } else if (self.peer.relay.length > 0) {
-                cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ (%@)", TDLoc(@"field.relay"), [self.peer.relay uppercaseString]];
+                cell.detailTextLabel.text = [NSString stringWithFormat:@"DERP %@", [self.peer.relay uppercaseString]];
                 cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
             } else {
                 cell.detailTextLabel.text = TDLoc(@"field.idle");
             }
         } else if (indexPath.row == 1) {
             cell.textLabel.text = TDLoc(@"field.last_seen");
-            cell.detailTextLabel.text = self.peer.online ? TDLoc(@"field.online_status") : [TDFormatters formatRelativeISO:self.peer.lastSeenISO];
+            if (self.peer.online) {
+                cell.accessoryView = [TDUI statusDotViewWithText:TDLoc(@"field.online_status") color:[UIColor systemGreenColor]];
+            } else {
+                cell.detailTextLabel.text = [TDFormatters formatRelativeISO:self.peer.lastSeenISO];
+            }
         } else if (indexPath.row == 2) {
             cell.textLabel.text = TDLoc(@"field.rx_tx");
             cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ / %@",
@@ -179,13 +200,18 @@
 
     if (indexPath.section == 2) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
         if (indexPath.row == 0) {
             cell.textLabel.text = TDLoc(@"field.routes");
             NSMutableArray *list = [self.peer.primaryRoutes mutableCopy];
             if (self.peer.exitNodeOption) [list insertObject:@"Exit Node" atIndex:0];
             cell.detailTextLabel.text = list.count > 0 ? [list componentsJoinedByString:@", "] : @"—";
+            if (self.peer.primaryRoutes.count > 0) {
+                cell.accessoryView = [TDUI copyAccessoryWithTarget:self action:@selector(onCopyPeerField:) tag:100];
+            } else {
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            }
         } else {
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.text = TDLoc(@"field.tags");
             cell.detailTextLabel.text = self.peer.tags.count > 0 ? [self.peer.tags componentsJoinedByString:@", "] : @"—";
         }
@@ -231,11 +257,10 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 0 && indexPath.row <= 2) {
-        NSString *val = (indexPath.row == 0) ? self.peer.ipv4 : (indexPath.row == 1 ? self.peer.ipv6 : self.peer.dnsName);
-        if (val.length > 0) {
-            [UIPasteboard generalPasteboard].string = val;
-            [TDUI showToast:TDLoc(@"toast.copied") inView:self.navigationController.view];
-        }
+        NSString *val = [self copyablePeerFieldAtTag:indexPath.row];
+        if (val.length > 0) [TDUI copyText:val inView:self.navigationController.view];
+    } else if (indexPath.section == 2 && indexPath.row == 0 && self.peer.primaryRoutes.count > 0) {
+        [TDUI copyText:[self copyablePeerFieldAtTag:100] inView:self.navigationController.view];
     } else if (indexPath.section == 3 && indexPath.row == 0) {
         if (self.pinging) [self stopPing];
         else [self startPing];
@@ -358,14 +383,9 @@
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"PeerCell"];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"PeerCell"];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     }
 
-    NSMutableString *title = [peer.displayName mutableCopy];
-    if (peer.exitNodeOption) {
-        [title appendFormat:@"  [%@]", TDLoc(@"field.exit_badge")];
-    }
-    cell.textLabel.text = title;
+    cell.textLabel.text = peer.displayName;
     cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
 
     NSString *conn = peer.curAddr.length > 0 ? TDLoc(@"field.direct")
@@ -378,8 +398,25 @@
     cell.detailTextLabel.text = [parts componentsJoinedByString:@" · "];
     cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
 
-    cell.imageView.image = [UIImage systemImageNamed:@"circle.fill"];
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightBold];
+    cell.imageView.image = [UIImage systemImageNamed:@"circle.fill" withConfiguration:cfg];
     cell.imageView.tintColor = peer.online ? [UIColor systemGreenColor] : [UIColor systemGray3Color];
+
+    if (peer.exitNodeOption) {
+        UIView *pill = [TDUI pillBadgeWithText:TDLoc(@"field.exit_badge") color:[UIColor systemTealColor]];
+        UIImageSymbolConfiguration *chCfg = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold];
+        UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:chCfg]];
+        chev.tintColor = [UIColor tertiaryLabelColor];
+        chev.frame = CGRectMake(CGRectGetWidth(pill.frame) + 8, (CGRectGetHeight(pill.frame) - 14) / 2.0, 9, 14);
+        UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetMaxX(chev.frame), CGRectGetHeight(pill.frame))];
+        [acc addSubview:pill];
+        [acc addSubview:chev];
+        cell.accessoryView = acc;
+        cell.accessoryType = UITableViewCellAccessoryNone;
+    } else {
+        cell.accessoryView = nil;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    }
     return cell;
 }
 

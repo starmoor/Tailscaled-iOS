@@ -18,7 +18,6 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 @property (nonatomic, assign) BOOL daemonReachable;
 @property (nonatomic, assign) BOOL busy;
 @property (nonatomic, strong, nullable) NSTimer *pollTimer;
-@property (nonatomic, copy, nullable) NSString *previousProfileID;
 @end
 
 @implementation TDOverviewViewController
@@ -153,6 +152,15 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
     return [UIColor systemRedColor];
 }
 
+- (NSString *)deviceFieldValueAtRow:(NSInteger)row {
+    TDPeer *me = self.status.selfPeer;
+    if (!me) return @"";
+    if (row == 0) return me.displayName ?: @"";
+    if (row == 1) return me.ipv4 ?: @"";
+    if (row == 2) return me.ipv6 ?: @"";
+    return me.dnsName ?: @"";
+}
+
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
@@ -199,7 +207,8 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.text = [self stateDisplayText];
             cell.textLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-            cell.imageView.image = [UIImage systemImageNamed:@"circle.fill"];
+            UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightBold];
+            cell.imageView.image = [UIImage systemImageNamed:@"circle.fill" withConfiguration:cfg];
             cell.imageView.tintColor = [self stateColor];
             if (self.daemonReachable && ([self.status.backendState isEqualToString:@"Running"] || [self.status.backendState isEqualToString:@"Stopped"])) {
                 UISwitch *sw = [UISwitch new];
@@ -228,15 +237,16 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
         } else if (indexPath.row == 3) {
             cell.textLabel.text = TDLoc(@"field.exit_node");
             if (self.prefs.isAdvertisingExitNode) {
-                cell.detailTextLabel.text = TDLoc(@"setting.advertise_exit");
-                cell.detailTextLabel.textColor = [UIColor systemGreenColor];
+                cell.accessoryView = [TDUI statusDotViewWithText:TDLoc(@"state.active") color:[UIColor systemGreenColor]];
+            } else if (self.status.activeExitNodeName.length > 0) {
+                cell.accessoryView = [TDUI statusDotViewWithText:self.status.activeExitNodeName color:[UIColor systemGreenColor]];
             } else {
-                cell.detailTextLabel.text = self.status.activeExitNodeName ?: @"—";
+                cell.accessoryView = [TDUI statusDotViewWithText:TDLoc(@"state.inactive") color:[UIColor systemGray3Color]];
             }
         } else {
             cell.textLabel.text = TDLoc(@"field.version");
-            NSString *tsVer = self.status.version.length > 0 ? [self.status.version componentsSeparatedByString:@"-"].firstObject : @"—";
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"TailDesk %@ · %@", TDAppVersion, tsVer];
+            NSString *tsVer = self.status.version.length > 0 ? [self.status.version componentsSeparatedByString:@"-"].firstObject : TDBundledTailscaleVersion;
+            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · v%@", TDAppVersion, tsVer];
         }
         return cell;
     }
@@ -247,6 +257,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
             cell.textLabel.text = TDLoc(@"action.admin_console");
             cell.textLabel.textColor = [UIColor systemBlueColor];
             cell.imageView.image = [UIImage systemImageNamed:@"safari"];
+            cell.accessoryView = [TDUI externalLinkAccessory];
             return cell;
         }
         if (self.status.authURL.length == 0) {
@@ -259,6 +270,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
             cell.textLabel.text = TDLoc(@"action.open_browser");
             cell.textLabel.textColor = [UIColor systemBlueColor];
             cell.imageView.image = [UIImage systemImageNamed:@"safari"];
+            cell.accessoryView = [TDUI externalLinkAccessory];
         } else if (indexPath.row == 1) {
             cell.textLabel.text = TDLoc(@"action.copy_link");
             cell.imageView.image = [UIImage systemImageNamed:@"doc.on.doc"];
@@ -275,21 +287,17 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 
     if (s == TDOverviewSectionThisDevice) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
-        TDPeer *me = self.status.selfPeer;
         cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
         cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        if (indexPath.row == 0) {
-            cell.textLabel.text = TDLoc(@"field.hostname");
-            cell.detailTextLabel.text = me.displayName;
-        } else if (indexPath.row == 1) {
-            cell.textLabel.text = TDLoc(@"field.ipv4");
-            cell.detailTextLabel.text = me.ipv4.length > 0 ? me.ipv4 : @"—";
-        } else if (indexPath.row == 2) {
-            cell.textLabel.text = TDLoc(@"field.ipv6");
-            cell.detailTextLabel.text = me.ipv6.length > 0 ? me.ipv6 : @"—";
-        } else {
-            cell.textLabel.text = TDLoc(@"field.magicdns");
-            cell.detailTextLabel.text = me.dnsName.length > 0 ? me.dnsName : @"—";
+        NSString *val = [self deviceFieldValueAtRow:indexPath.row];
+        if (indexPath.row == 0) cell.textLabel.text = TDLoc(@"field.hostname");
+        else if (indexPath.row == 1) cell.textLabel.text = TDLoc(@"field.ipv4");
+        else if (indexPath.row == 2) cell.textLabel.text = TDLoc(@"field.ipv6");
+        else cell.textLabel.text = TDLoc(@"field.magicdns");
+
+        cell.detailTextLabel.text = val.length > 0 ? val : @"—";
+        if (val.length > 0) {
+            cell.accessoryView = [TDUI copyAccessoryWithTarget:self action:@selector(onCopyDeviceField:) tag:indexPath.row];
         }
         return cell;
     }
@@ -327,6 +335,13 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 }
 
 #pragma mark - Actions
+
+- (void)onCopyDeviceField:(UIButton *)sender {
+    NSString *val = [self deviceFieldValueAtRow:sender.tag];
+    if (val.length > 0) {
+        [TDUI copyText:val inView:self.navigationController.view];
+    }
+}
 
 - (void)onToggleConnect:(UISwitch *)sender {
     BOOL target = sender.isOn;
@@ -369,8 +384,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
             NSURL *url = [NSURL URLWithString:self.status.authURL];
             if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
         } else if (indexPath.row == 1) {
-            [UIPasteboard generalPasteboard].string = self.status.authURL;
-            [TDUI showToast:TDLoc(@"toast.copied") inView:self.navigationController.view];
+            [TDUI copyText:self.status.authURL inView:self.navigationController.view];
         } else if (indexPath.row == 2) {
             [TDUI presentQRCodeForURL:self.status.authURL from:self];
         } else {
@@ -380,15 +394,9 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
     }
 
     if (s == TDOverviewSectionThisDevice) {
-        TDPeer *me = self.status.selfPeer;
-        NSString *val = nil;
-        if (indexPath.row == 0) val = me.displayName;
-        else if (indexPath.row == 1) val = me.ipv4;
-        else if (indexPath.row == 2) val = me.ipv6;
-        else val = me.dnsName;
+        NSString *val = [self deviceFieldValueAtRow:indexPath.row];
         if (val.length > 0) {
-            [UIPasteboard generalPasteboard].string = val;
-            [TDUI showToast:TDLoc(@"toast.copied") inView:self.navigationController.view];
+            [TDUI copyText:val inView:self.navigationController.view];
         }
         return;
     }

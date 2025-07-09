@@ -20,6 +20,7 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
 @property (nonatomic, assign) BOOL daemonRunning;
 @property (nonatomic, assign) NSInteger configuredPort;
 @property (nonatomic, copy) NSString *tailscaleVersion;
+@property (nonatomic, assign) BOOL checkingUpdate;
 @end
 
 @implementation TDSettingsViewController
@@ -33,7 +34,7 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
     self.navigationController.navigationBar.prefersLargeTitles = YES;
     self.title = TDLoc(@"tab.settings");
     self.profiles = @[];
-    self.tailscaleVersion = @"—";
+    self.tailscaleVersion = TDBundledTailscaleVersion;
 
     UIRefreshControl *rc = [UIRefreshControl new];
     [rc addTarget:self action:@selector(refreshData) forControlEvents:UIControlEventValueChanged];
@@ -113,11 +114,16 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
     }
 }
 
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section == TDSettingsSectionSubnets) return TDLoc(@"section.subnets_footer");
+    return nil;
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
         case TDSettingsSectionRouting: return 4;
         case TDSettingsSectionSubnets: return (NSInteger)[self.prefs subnetRoutesOnly].count + 1;
-        case TDSettingsSectionDaemon: return 3;
+        case TDSettingsSectionDaemon: return 4;
         case TDSettingsSectionAccounts: return (NSInteger)self.profiles.count + 2;
         case TDSettingsSectionPreferences: return 5;
         default: return 0;
@@ -127,23 +133,30 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == TDSettingsSectionRouting) {
         if (indexPath.row < 3) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            UISwitch *sw = [UISwitch new];
-            sw.tag = indexPath.row;
-            sw.enabled = (self.prefs != nil);
-            [sw addTarget:self action:@selector(onRoutingSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
+            BOOL isOn = NO;
             if (indexPath.row == 0) {
                 cell.textLabel.text = TDLoc(@"setting.advertise_exit");
-                sw.on = self.prefs.isAdvertisingExitNode;
+                cell.detailTextLabel.text = TDLoc(@"setting.advertise_exit_sub");
+                isOn = self.prefs.isAdvertisingExitNode;
             } else if (indexPath.row == 1) {
                 cell.textLabel.text = TDLoc(@"setting.accept_routes");
-                sw.on = self.prefs.routeAll;
+                cell.detailTextLabel.text = TDLoc(@"setting.accept_routes_sub");
+                isOn = self.prefs.routeAll;
             } else {
                 cell.textLabel.text = TDLoc(@"setting.shields_up");
-                sw.on = self.prefs.shieldsUp;
+                cell.detailTextLabel.text = TDLoc(@"setting.shields_up_sub");
+                isOn = self.prefs.shieldsUp;
             }
-            cell.accessoryView = sw;
+            cell.accessoryView = [TDUI switchWithInfoAccessoryOn:isOn
+                                                         enabled:(self.prefs != nil)
+                                                             tag:indexPath.row
+                                                          target:self
+                                                    switchAction:@selector(onRoutingSwitchChanged:)
+                                                      infoAction:@selector(onRoutingInfoTapped:)];
             return cell;
         }
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
@@ -172,6 +185,14 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
     if (indexPath.section == TDSettingsSectionDaemon) {
         if (indexPath.row == 0) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.textLabel.text = TDLoc(@"field.daemon_status");
+            cell.accessoryView = [TDUI statusDotViewWithText:self.daemonRunning ? TDLoc(@"state.daemon_on") : TDLoc(@"state.daemon_off")
+                                                       color:self.daemonRunning ? [UIColor systemGreenColor] : [UIColor systemGrayColor]];
+            return cell;
+        }
+        if (indexPath.row == 1) {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
             cell.textLabel.text = TDLoc(@"setting.listen_port");
             cell.detailTextLabel.text = self.configuredPort == 0
                 ? TDLoc(@"setting.port_random")
@@ -179,7 +200,7 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             return cell;
         }
-        if (indexPath.row == 1) {
+        if (indexPath.row == 2) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = self.daemonRunning ? TDLoc(@"action.restart_daemon") : TDLoc(@"action.start_daemon");
             cell.textLabel.textColor = [UIColor systemBlueColor];
@@ -227,14 +248,24 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else if (indexPath.row == 2) {
         cell.textLabel.text = TDLoc(@"setting.admin");
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.accessoryView = [TDUI externalLinkAccessory];
     } else if (indexPath.row == 3) {
         cell.textLabel.text = TDLoc(@"setting.homepage");
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.accessoryView = [TDUI externalLinkAccessory];
     } else {
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.textLabel.text = TDLoc(@"field.version");
-        cell.detailTextLabel.text = [NSString stringWithFormat:@"TailDesk %@ · %@", TDAppVersion, self.tailscaleVersion];
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · v%@", TDAppVersion, self.tailscaleVersion];
+        if (self.checkingUpdate) {
+            UIActivityIndicatorView *sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+            [sp startAnimating];
+            cell.accessoryView = sp;
+        } else {
+            UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium];
+            UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath" withConfiguration:cfg]];
+            iv.tintColor = [UIColor systemBlueColor];
+            iv.frame = CGRectMake(0, 0, 20, 20);
+            cell.accessoryView = iv;
+        }
     }
     return cell;
 }
@@ -295,6 +326,16 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
 
 #pragma mark - Actions
 
+- (void)onRoutingInfoTapped:(UIButton *)sender {
+    if (sender.tag == 0) {
+        [TDUI presentInfoTitle:TDLoc(@"setting.advertise_exit") message:TDLoc(@"setting.advertise_exit_info") from:self];
+    } else if (sender.tag == 1) {
+        [TDUI presentInfoTitle:TDLoc(@"setting.accept_routes") message:TDLoc(@"setting.accept_routes_info") from:self];
+    } else if (sender.tag == 2) {
+        [TDUI presentInfoTitle:TDLoc(@"setting.shields_up") message:TDLoc(@"setting.shields_up_info") from:self];
+    }
+}
+
 - (void)onRoutingSwitchChanged:(UISwitch *)sw {
     if (!self.prefs) return;
     if (sw.tag == 0) {
@@ -339,9 +380,9 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
         return;
     }
     if (indexPath.section == TDSettingsSectionDaemon) {
-        if (indexPath.row == 0) [self promptEditPort];
-        else if (indexPath.row == 1) [self runDaemonAction:self.daemonRunning ? @"restart" : @"start"];
-        else [self confirmStopDaemon];
+        if (indexPath.row == 1) [self promptEditPort];
+        else if (indexPath.row == 2) [self runDaemonAction:self.daemonRunning ? @"restart" : @"start"];
+        else if (indexPath.row == 3) [self confirmStopDaemon];
         return;
     }
     if (indexPath.section == TDSettingsSectionAccounts) {
@@ -373,8 +414,58 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
             [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://login.tailscale.com/admin"] options:@{} completionHandler:nil];
         } else if (indexPath.row == 3) {
             [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://github.com/starmoor/taildesk"] options:@{} completionHandler:nil];
+        } else if (indexPath.row == 4) {
+            [self checkForUpdates];
         }
     }
+}
+
+- (void)checkForUpdates {
+    if (self.checkingUpdate) return;
+    self.checkingUpdate = YES;
+    [self.tableView reloadData];
+
+    NSURL *url = [NSURL URLWithString:@"https://api.github.com/repos/tailscale/tailscale/releases/latest"];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:10];
+    [req setValue:@"TailDesk-iOS" forHTTPHeaderField:@"User-Agent"];
+
+    __weak typeof(self) weakSelf = self;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.checkingUpdate = NO;
+            [self.tableView reloadData];
+
+            if (err || !data) {
+                [TDUI presentError:err.localizedDescription ?: @"Network error" from:self];
+                return;
+            }
+            NSDictionary *obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            NSString *tag = [obj[@"tag_name"] isKindOfClass:[NSString class]] ? obj[@"tag_name"] : @"";
+            NSString *htmlURL = [obj[@"html_url"] isKindOfClass:[NSString class]] ? obj[@"html_url"] : @"https://github.com/tailscale/tailscale/releases";
+            if (tag.length == 0) {
+                [TDUI presentError:@"Failed to parse release info" from:self];
+                return;
+            }
+            NSString *cleanLatest = [tag hasPrefix:@"v"] ? [tag substringFromIndex:1] : tag;
+            NSString *cleanCur = [self.tailscaleVersion hasPrefix:@"v"] ? [self.tailscaleVersion substringFromIndex:1] : self.tailscaleVersion;
+            BOOL newer = ([cleanLatest compare:cleanCur options:NSNumericSearch] == NSOrderedDescending);
+
+            NSString *msg = [NSString stringWithFormat:@"TailDesk: %@\nTailscale: v%@\nUpstream Latest: %@",
+                             TDAppVersion, cleanCur, tag];
+            UIAlertController *ac = [UIAlertController alertControllerWithTitle:(newer ? TDLoc(@"update.available") : TDLoc(@"update.up_to_date"))
+                                                                        message:msg
+                                                                 preferredStyle:UIAlertControllerStyleAlert];
+            [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.confirm") style:UIAlertActionStyleCancel handler:nil]];
+            if (newer && htmlURL.length > 0) {
+                [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"update.open_release") style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull a) {
+                    [[UIApplication sharedApplication] openURL:[NSURL URLWithString:htmlURL] options:@{} completionHandler:nil];
+                }]];
+            }
+            [self presentViewController:ac animated:YES completion:nil];
+        });
+    }] resume];
 }
 
 - (void)promptEditHostname {
@@ -413,7 +504,9 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
 }
 
 - (void)promptEditPort {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"setting.listen_port") message:nil preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"setting.listen_port")
+                                                                message:TDLoc(@"setting.port_info")
+                                                         preferredStyle:UIAlertControllerStyleAlert];
     [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
         tf.text = [NSString stringWithFormat:@"%ld", (long)self.configuredPort];
         tf.keyboardType = UIKeyboardTypeNumberPad;

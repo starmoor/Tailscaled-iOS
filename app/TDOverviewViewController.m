@@ -5,7 +5,7 @@
 #import "TDModels.h"
 
 typedef NS_ENUM(NSInteger, TDOverviewSection) {
-    TDOverviewSectionStatus = 0,
+    TDOverviewSectionHero = 0,
     TDOverviewSectionAuth,
     TDOverviewSectionThisDevice,
     TDOverviewSectionHealth,
@@ -112,7 +112,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 #pragma mark - Dynamic Sections
 
 - (NSArray<NSNumber *> *)activeSections {
-    NSMutableArray<NSNumber *> *secs = [NSMutableArray arrayWithObject:@(TDOverviewSectionStatus)];
+    NSMutableArray<NSNumber *> *secs = [NSMutableArray arrayWithObject:@(TDOverviewSectionHero)];
     if (self.daemonReachable && [self needsAuthBanner]) {
         [secs addObject:@(TDOverviewSectionAuth)];
     }
@@ -161,6 +161,184 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
     return me.dnsName ?: @"";
 }
 
+#pragma mark - Hero Status Card Cell
+
+- (UITableViewCell *)buildHeroCell {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
+    UIView *dot = [UIView new];
+    dot.backgroundColor = [self stateColor];
+    dot.layer.cornerRadius = 5;
+    dot.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *stateLbl = [UILabel new];
+    stateLbl.text = [self stateDisplayText];
+    stateLbl.font = [UIFont systemFontOfSize:20 weight:UIFontWeightBold];
+    stateLbl.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *subLbl = [UILabel new];
+    NSString *tsVer = self.status.version.length > 0
+        ? [self.status.version componentsSeparatedByString:@"-"].firstObject
+        : TDBundledTailscaleVersion;
+    if (self.daemonReachable) {
+        NSString *tn = self.status.tailnetName.length > 0 ? self.status.tailnetName : @"Tailnet";
+        subLbl.text = [NSString stringWithFormat:@"%@ · v%@", tn, tsVer];
+    } else {
+        subLbl.text = [NSString stringWithFormat:@"TailDesk %@ · v%@", TDAppVersion, TDBundledTailscaleVersion];
+    }
+    subLbl.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    subLbl.textColor = [UIColor secondaryLabelColor];
+    subLbl.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UIView *rightCtrl = nil;
+    if (self.daemonReachable && ([self.status.backendState isEqualToString:@"Running"] || [self.status.backendState isEqualToString:@"Stopped"])) {
+        UISwitch *sw = [UISwitch new];
+        sw.on = [self.status.backendState isEqualToString:@"Running"];
+        sw.enabled = !self.busy;
+        [sw addTarget:self action:@selector(onToggleConnect:) forControlEvents:UIControlEventValueChanged];
+        rightCtrl = sw;
+    } else if (!self.daemonReachable) {
+        UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+        [btn setTitle:TDLoc(@"action.start_daemon") forState:UIControlStateNormal];
+        btn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+        btn.backgroundColor = [[UIColor systemBlueColor] colorWithAlphaComponent:0.12];
+        btn.layer.cornerRadius = 14;
+        btn.contentEdgeInsets = UIEdgeInsetsMake(6, 12, 6, 12);
+        [btn addTarget:self action:@selector(onStartDaemonTapped) forControlEvents:UIControlEventTouchUpInside];
+        rightCtrl = btn;
+    }
+
+    UIView *cv = cell.contentView;
+    [cv addSubview:dot];
+    [cv addSubview:stateLbl];
+    [cv addSubview:subLbl];
+
+    NSMutableArray<NSLayoutConstraint *> *cs = [NSMutableArray arrayWithArray:@[
+        [dot.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
+        [dot.centerYAnchor constraintEqualToAnchor:stateLbl.centerYAnchor],
+        [dot.widthAnchor constraintEqualToConstant:10],
+        [dot.heightAnchor constraintEqualToConstant:10],
+        [stateLbl.topAnchor constraintEqualToAnchor:cv.topAnchor constant:16],
+        [stateLbl.leadingAnchor constraintEqualToAnchor:dot.trailingAnchor constant:9],
+        [subLbl.topAnchor constraintEqualToAnchor:stateLbl.bottomAnchor constant:3],
+        [subLbl.leadingAnchor constraintEqualToAnchor:dot.leadingAnchor],
+    ]];
+
+    if (rightCtrl) {
+        rightCtrl.translatesAutoresizingMaskIntoConstraints = NO;
+        [cv addSubview:rightCtrl];
+        [cs addObjectsFromArray:@[
+            [rightCtrl.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
+            [rightCtrl.centerYAnchor constraintEqualToAnchor:stateLbl.bottomAnchor constant:-2],
+            [stateLbl.trailingAnchor constraintLessThanOrEqualToAnchor:rightCtrl.leadingAnchor constant:-12],
+            [subLbl.trailingAnchor constraintLessThanOrEqualToAnchor:rightCtrl.leadingAnchor constant:-12],
+        ]];
+    } else {
+        [cs addObjectsFromArray:@[
+            [stateLbl.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
+            [subLbl.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
+        ]];
+    }
+
+    if (self.daemonReachable) {
+        UIView *sep = [UIView new];
+        sep.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.4];
+        sep.translatesAutoresizingMaskIntoConstraints = NO;
+        [cv addSubview:sep];
+
+        UIStackView *metrics = [UIStackView new];
+        metrics.axis = UILayoutConstraintAxisHorizontal;
+        metrics.distribution = UIStackViewDistributionFillEqually;
+        metrics.spacing = 8;
+        metrics.translatesAutoresizingMaskIntoConstraints = NO;
+        [cv addSubview:metrics];
+
+        NSString *onlineVal = [NSString stringWithFormat:@"%ld / %ld", (long)self.status.onlineCount, (long)self.status.totalCount];
+        [metrics addArrangedSubview:[self metricColumnWithTitle:TDLoc(@"field.online")
+                                                          value:onlineVal
+                                                       dotColor:nil]];
+
+        BOOL offering = self.prefs.isAdvertisingExitNode;
+        [metrics addArrangedSubview:[self metricColumnWithTitle:TDLoc(@"field.offer_exit_node")
+                                                          value:offering ? TDLoc(@"state.active") : TDLoc(@"state.inactive")
+                                                       dotColor:offering ? [UIColor systemGreenColor] : [UIColor systemGray3Color]]];
+
+        BOOL usingExit = (self.status.activeExitNodeName.length > 0);
+        [metrics addArrangedSubview:[self metricColumnWithTitle:TDLoc(@"field.use_exit_node")
+                                                          value:usingExit ? self.status.activeExitNodeName : TDLoc(@"state.unused")
+                                                       dotColor:usingExit ? [UIColor systemBlueColor] : [UIColor systemGray3Color]]];
+
+        [cs addObjectsFromArray:@[
+            [sep.topAnchor constraintEqualToAnchor:subLbl.bottomAnchor constant:14],
+            [sep.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
+            [sep.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
+            [sep.heightAnchor constraintEqualToConstant:0.5],
+            [metrics.topAnchor constraintEqualToAnchor:sep.bottomAnchor constant:12],
+            [metrics.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
+            [metrics.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
+            [metrics.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-14],
+        ]];
+    } else {
+        [cs addObject:[subLbl.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-16]];
+    }
+
+    [NSLayoutConstraint activateConstraints:cs];
+    return cell;
+}
+
+- (UIView *)metricColumnWithTitle:(NSString *)title value:(NSString *)value dotColor:(nullable UIColor *)dotColor {
+    UIView *col = [UIView new];
+
+    UILabel *tLbl = [UILabel new];
+    tLbl.text = title;
+    tLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    tLbl.textColor = [UIColor secondaryLabelColor];
+    tLbl.lineBreakMode = NSLineBreakByTruncatingTail;
+    tLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    [col addSubview:tLbl];
+
+    UILabel *vLbl = [UILabel new];
+    vLbl.text = value;
+    vLbl.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    vLbl.textColor = [UIColor labelColor];
+    vLbl.lineBreakMode = NSLineBreakByTruncatingTail;
+    vLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    [col addSubview:vLbl];
+
+    if (dotColor) {
+        UIView *d = [UIView new];
+        d.backgroundColor = dotColor;
+        d.layer.cornerRadius = 3.5;
+        d.translatesAutoresizingMaskIntoConstraints = NO;
+        [col addSubview:d];
+        [NSLayoutConstraint activateConstraints:@[
+            [tLbl.topAnchor constraintEqualToAnchor:col.topAnchor],
+            [tLbl.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
+            [tLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
+            [d.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
+            [d.centerYAnchor constraintEqualToAnchor:vLbl.centerYAnchor],
+            [d.widthAnchor constraintEqualToConstant:7],
+            [d.heightAnchor constraintEqualToConstant:7],
+            [vLbl.topAnchor constraintEqualToAnchor:tLbl.bottomAnchor constant:4],
+            [vLbl.leadingAnchor constraintEqualToAnchor:d.trailingAnchor constant:5],
+            [vLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
+            [vLbl.bottomAnchor constraintEqualToAnchor:col.bottomAnchor],
+        ]];
+    } else {
+        [NSLayoutConstraint activateConstraints:@[
+            [tLbl.topAnchor constraintEqualToAnchor:col.topAnchor],
+            [tLbl.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
+            [tLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
+            [vLbl.topAnchor constraintEqualToAnchor:tLbl.bottomAnchor constant:4],
+            [vLbl.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
+            [vLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
+            [vLbl.bottomAnchor constraintEqualToAnchor:col.bottomAnchor],
+        ]];
+    }
+    return col;
+}
+
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
@@ -170,7 +348,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     TDOverviewSection s = (TDOverviewSection)[self activeSections][section].integerValue;
     switch (s) {
-        case TDOverviewSectionStatus: return TDLoc(@"section.status");
+        case TDOverviewSectionHero: return nil;
         case TDOverviewSectionAuth: return TDLoc(@"section.auth");
         case TDOverviewSectionThisDevice: return TDLoc(@"section.this_device");
         case TDOverviewSectionHealth: return TDLoc(@"section.health");
@@ -182,8 +360,8 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     TDOverviewSection s = (TDOverviewSection)[self activeSections][section].integerValue;
     switch (s) {
-        case TDOverviewSectionStatus:
-            return self.daemonReachable ? 5 : 2;
+        case TDOverviewSectionHero:
+            return 1;
         case TDOverviewSectionAuth: {
             if ([self.status.backendState isEqualToString:@"NeedsMachineAuth"]) return 1;
             return self.status.authURL.length > 0 ? 4 : 1;
@@ -201,54 +379,8 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     TDOverviewSection s = (TDOverviewSection)[self activeSections][indexPath.section].integerValue;
 
-    if (s == TDOverviewSectionStatus) {
-        if (indexPath.row == 0) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = [self stateDisplayText];
-            cell.textLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
-            UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightBold];
-            cell.imageView.image = [UIImage systemImageNamed:@"circle.fill" withConfiguration:cfg];
-            cell.imageView.tintColor = [self stateColor];
-            if (self.daemonReachable && ([self.status.backendState isEqualToString:@"Running"] || [self.status.backendState isEqualToString:@"Stopped"])) {
-                UISwitch *sw = [UISwitch new];
-                sw.on = [self.status.backendState isEqualToString:@"Running"];
-                sw.enabled = !self.busy;
-                [sw addTarget:self action:@selector(onToggleConnect:) forControlEvents:UIControlEventValueChanged];
-                cell.accessoryView = sw;
-            }
-            return cell;
-        }
-        if (!self.daemonReachable) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-            cell.textLabel.text = TDLoc(@"action.start_daemon");
-            cell.textLabel.textColor = [UIColor systemBlueColor];
-            cell.imageView.image = [UIImage systemImageNamed:@"play.circle.fill"];
-            return cell;
-        }
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        if (indexPath.row == 1) {
-            cell.textLabel.text = TDLoc(@"field.tailnet");
-            cell.detailTextLabel.text = self.status.tailnetName.length > 0 ? self.status.tailnetName : @"—";
-        } else if (indexPath.row == 2) {
-            cell.textLabel.text = TDLoc(@"field.online");
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"%ld / %ld", (long)self.status.onlineCount, (long)self.status.totalCount];
-        } else if (indexPath.row == 3) {
-            cell.textLabel.text = TDLoc(@"field.exit_node");
-            if (self.prefs.isAdvertisingExitNode) {
-                cell.accessoryView = [TDUI statusDotViewWithText:TDLoc(@"state.active") color:[UIColor systemGreenColor]];
-            } else if (self.status.activeExitNodeName.length > 0) {
-                cell.accessoryView = [TDUI statusDotViewWithText:self.status.activeExitNodeName color:[UIColor systemGreenColor]];
-            } else {
-                cell.accessoryView = [TDUI statusDotViewWithText:TDLoc(@"state.inactive") color:[UIColor systemGray3Color]];
-            }
-        } else {
-            cell.textLabel.text = TDLoc(@"field.version");
-            NSString *tsVer = self.status.version.length > 0 ? [self.status.version componentsSeparatedByString:@"-"].firstObject : TDBundledTailscaleVersion;
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · v%@", TDAppVersion, tsVer];
-        }
-        return cell;
+    if (s == TDOverviewSectionHero) {
+        return [self buildHeroCell];
     }
 
     if (s == TDOverviewSectionAuth) {
@@ -336,6 +468,10 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 
 #pragma mark - Actions
 
+- (void)onStartDaemonTapped {
+    [self runDaemonAction:@"start"];
+}
+
 - (void)onCopyDeviceField:(UIButton *)sender {
     NSString *val = [self deviceFieldValueAtRow:sender.tag];
     if (val.length > 0) {
@@ -362,11 +498,6 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     TDOverviewSection s = (TDOverviewSection)[self activeSections][indexPath.section].integerValue;
-
-    if (s == TDOverviewSectionStatus && !self.daemonReachable && indexPath.row == 1) {
-        [self runDaemonAction:@"start"];
-        return;
-    }
 
     if (s == TDOverviewSectionAuth) {
         if ([self.status.backendState isEqualToString:@"NeedsMachineAuth"]) {

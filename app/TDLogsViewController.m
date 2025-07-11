@@ -17,7 +17,7 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 @property (nonatomic, copy) NSArray<NSString *> *visibleLines;
 @property (nonatomic, assign) BOOL wrapLines;
 @property (nonatomic, assign) BOOL filterErrorsOnly;
-@property (nonatomic, strong) UIBarButtonItem *filterBtn;
+@property (nonatomic, strong) UIBarButtonItem *moreBtn;
 @end
 
 @implementation TDLogsViewController
@@ -25,54 +25,65 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor systemBackgroundColor];
+    self.title = TDLoc(@"tab.logs");
     self.wrapLines = YES;
     self.filterErrorsOnly = NO;
     self.rawLogText = @"";
     self.allLines = @[];
     self.visibleLines = @[];
 
-    self.segment = [[UISegmentedControl alloc] initWithItems:@[TDLoc(@"log.daemon"), TDLoc(@"log.guard")]];
-    self.segment.selectedSegmentIndex = 0;
-    [self.segment addTarget:self action:@selector(reloadLog) forControlEvents:UIControlEventValueChanged];
-    self.navigationItem.titleView = self.segment;
-
     UIBarButtonItem *refreshBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.clockwise"]
                                                                    style:UIBarButtonItemStylePlain
                                                                   target:self
                                                                   action:@selector(reloadLog)];
-    UIBarButtonItem *copyBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"doc.on.doc"]
-                                                                style:UIBarButtonItemStylePlain
-                                                               target:self
-                                                               action:@selector(copyLog)];
-    UIBarButtonItem *clearBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"trash"]
-                                                                 style:UIBarButtonItemStylePlain
-                                                                target:self
-                                                                action:@selector(confirmClearLog)];
-    self.navigationItem.rightBarButtonItems = @[refreshBtn, copyBtn, clearBtn];
+    self.moreBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"]
+                                                     menu:[self buildActionMenu]];
+    self.navigationItem.rightBarButtonItems = @[self.moreBtn, refreshBtn];
 
-    self.filterBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"]
-                                                      style:UIBarButtonItemStylePlain
-                                                     target:self
-                                                     action:@selector(toggleFilter)];
-    UIBarButtonItem *wrapBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"text.justify.left"]
-                                                                style:UIBarButtonItemStylePlain
-                                                               target:self
-                                                               action:@selector(toggleWrap)];
-    self.navigationItem.leftBarButtonItems = @[self.filterBtn, wrapBtn];
+    /* Dedicated full-width header bar for the segmented control so labels never truncate */
+    UIView *header = [UIView new];
+    header.backgroundColor = [UIColor systemBackgroundColor];
+    header.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:header];
+
+    self.segment = [[UISegmentedControl alloc] initWithItems:@[TDLoc(@"log.daemon"), TDLoc(@"log.guard")]];
+    self.segment.selectedSegmentIndex = 0;
+    self.segment.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.segment addTarget:self action:@selector(reloadLog) forControlEvents:UIControlEventValueChanged];
+    [header addSubview:self.segment];
+
+    UIView *divider = [UIView new];
+    divider.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.5];
+    divider.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:divider];
 
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
-    self.tableView.estimatedRowHeight = 34;
+    self.tableView.estimatedRowHeight = 36;
     self.tableView.separatorInset = UIEdgeInsetsZero;
-    self.tableView.separatorColor = [[UIColor separatorColor] colorWithAlphaComponent:0.45];
+    self.tableView.separatorColor = [[UIColor separatorColor] colorWithAlphaComponent:0.4];
     self.tableView.tableFooterView = [UIView new];
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.tableView];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.tableView.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [header.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [header.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [header.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+
+        [self.segment.topAnchor constraintEqualToAnchor:header.topAnchor constant:8],
+        [self.segment.leadingAnchor constraintEqualToAnchor:header.leadingAnchor constant:16],
+        [self.segment.trailingAnchor constraintEqualToAnchor:header.trailingAnchor constant:-16],
+        [self.segment.bottomAnchor constraintEqualToAnchor:header.bottomAnchor constant:-10],
+
+        [divider.leadingAnchor constraintEqualToAnchor:header.leadingAnchor],
+        [divider.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
+        [divider.bottomAnchor constraintEqualToAnchor:header.bottomAnchor],
+        [divider.heightAnchor constraintEqualToConstant:0.5],
+
+        [self.tableView.topAnchor constraintEqualToAnchor:header.bottomAnchor],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
@@ -88,9 +99,48 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (UIMenu *)buildActionMenu {
+    __weak typeof(self) weakSelf = self;
+
+    UIAction *filterAct = [UIAction actionWithTitle:TDLoc(@"log.filter_err")
+                                              image:[UIImage systemImageNamed:@"line.3.horizontal.decrease.circle"]
+                                         identifier:nil
+                                            handler:^(__kindof UIAction * _Nonnull a) {
+        [weakSelf toggleFilter];
+    }];
+    filterAct.state = self.filterErrorsOnly ? UIMenuElementStateOn : UIMenuElementStateOff;
+
+    UIAction *wrapAct = [UIAction actionWithTitle:TDLoc(@"action.wrap")
+                                            image:[UIImage systemImageNamed:@"text.justify.left"]
+                                       identifier:nil
+                                          handler:^(__kindof UIAction * _Nonnull a) {
+        [weakSelf toggleWrap];
+    }];
+    wrapAct.state = self.wrapLines ? UIMenuElementStateOn : UIMenuElementStateOff;
+
+    UIAction *copyAct = [UIAction actionWithTitle:TDLoc(@"action.copy_all")
+                                            image:[UIImage systemImageNamed:@"doc.on.doc"]
+                                       identifier:nil
+                                          handler:^(__kindof UIAction * _Nonnull a) {
+        [weakSelf copyLog];
+    }];
+
+    UIAction *clearAct = [UIAction actionWithTitle:TDLoc(@"action.clear")
+                                             image:[UIImage systemImageNamed:@"trash"]
+                                        identifier:nil
+                                           handler:^(__kindof UIAction * _Nonnull a) {
+        [weakSelf confirmClearLog];
+    }];
+    clearAct.attributes = UIMenuElementAttributesDestructive;
+
+    return [UIMenu menuWithTitle:@"" children:@[filterAct, wrapAct, copyAct, clearAct]];
+}
+
 - (void)onSettingsChanged {
+    self.title = TDLoc(@"tab.logs");
     [self.segment setTitle:TDLoc(@"log.daemon") forSegmentAtIndex:0];
     [self.segment setTitle:TDLoc(@"log.guard") forSegmentAtIndex:1];
+    self.moreBtn.menu = [self buildActionMenu];
     [self.tableView reloadData];
 }
 
@@ -158,20 +208,14 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 
 - (void)toggleFilter {
     self.filterErrorsOnly = !self.filterErrorsOnly;
-    self.filterBtn.image = [UIImage systemImageNamed:self.filterErrorsOnly
-                            ? @"line.3.horizontal.decrease.circle.fill"
-                            : @"line.3.horizontal.decrease.circle"];
-    self.filterBtn.tintColor = self.filterErrorsOnly ? [UIColor systemOrangeColor] : nil;
+    self.moreBtn.menu = [self buildActionMenu];
     [self applyFilterAndScroll:YES];
-    [TDUI showToast:(self.filterErrorsOnly ? TDLoc(@"log.filter_err") : TDLoc(@"log.filter_all"))
-             inView:self.navigationController.view];
 }
 
 - (void)toggleWrap {
     self.wrapLines = !self.wrapLines;
+    self.moreBtn.menu = [self buildActionMenu];
     [self.tableView reloadData];
-    [TDUI showToast:[NSString stringWithFormat:@"%@: %@", TDLoc(@"action.wrap"), self.wrapLines ? @"ON" : @"OFF"]
-             inView:self.navigationController.view];
 }
 
 - (void)copyLog {
@@ -196,29 +240,42 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
     [self presentViewController:ac animated:YES completion:nil];
 }
 
-#pragma mark - Styled Log Line
+#pragma mark - Compact Styled Log Line
 
 - (NSAttributedString *)attributedLogLine:(NSString *)line severity:(TDLogSeverity)sev {
-    UIFont *font = [UIFont monospacedSystemFontOfSize:11.5 weight:UIFontWeightRegular];
+    UIFont *bodyFont = [UIFont monospacedSystemFontOfSize:11.5 weight:UIFontWeightRegular];
+    UIFont *timeFont = [UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightMedium];
+
     UIColor *bodyColor = [UIColor labelColor];
     if (sev == TDLogSeverityError) bodyColor = [UIColor systemRedColor];
     else if (sev == TDLogSeverityWarning) bodyColor = [UIColor systemOrangeColor];
     else if (sev == TDLogSeveritySuccess) bodyColor = [UIColor systemGreenColor];
 
-    NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:line
-                                                                             attributes:@{
-        NSFontAttributeName: font,
-        NSForegroundColorAttributeName: bodyColor,
-    }];
-
-    /* Dim leading timestamp (YYYY/MM/DD HH:MM:SS) or [route-guard] prefix */
-    if (line.length >= 19 &&
+    /* Compact YYYY/MM/DD HH:MM:SS -> HH:MM:SS to preserve horizontal space */
+    if (line.length >= 20 &&
         [line characterAtIndex:4] == '/' && [line characterAtIndex:7] == '/' &&
         [line characterAtIndex:13] == ':' && [line characterAtIndex:16] == ':') {
-        [attr addAttribute:NSForegroundColorAttributeName
-                     value:[UIColor secondaryLabelColor]
-                     range:NSMakeRange(0, 19)];
-    } else if ([line hasPrefix:@"[route-guard]"]) {
+        NSString *hhmmss = [line substringWithRange:NSMakeRange(11, 8)];
+        NSString *rest = [line substringFromIndex:19];
+        NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:hhmmss
+                                                                                 attributes:@{
+            NSFontAttributeName: timeFont,
+            NSForegroundColorAttributeName: [UIColor secondaryLabelColor],
+        }];
+        [attr appendAttributedString:[[NSAttributedString alloc] initWithString:rest
+                                                                     attributes:@{
+            NSFontAttributeName: bodyFont,
+            NSForegroundColorAttributeName: bodyColor,
+        }]];
+        return attr;
+    }
+
+    NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:line
+                                                                             attributes:@{
+        NSFontAttributeName: bodyFont,
+        NSForegroundColorAttributeName: bodyColor,
+    }];
+    if ([line hasPrefix:@"[route-guard]"]) {
         [attr addAttribute:NSForegroundColorAttributeName
                      value:[UIColor systemTealColor]
                      range:NSMakeRange(0, 13)];
@@ -244,20 +301,33 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"LogLineCell"];
     UILabel *lbl = nil;
+    UIView *bar = nil;
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"LogLineCell"];
+        bar = [UIView new];
+        bar.tag = 1002;
+        bar.translatesAutoresizingMaskIntoConstraints = NO;
+        [cell.contentView addSubview:bar];
+
         lbl = [UILabel new];
         lbl.tag = 1001;
         lbl.translatesAutoresizingMaskIntoConstraints = NO;
         [cell.contentView addSubview:lbl];
+
         [NSLayoutConstraint activateConstraints:@[
-            [lbl.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:6],
-            [lbl.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-6],
-            [lbl.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:12],
+            [bar.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor],
+            [bar.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor],
+            [bar.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor],
+            [bar.widthAnchor constraintEqualToConstant:3],
+
+            [lbl.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:7],
+            [lbl.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-7],
+            [lbl.leadingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:9],
             [lbl.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-12],
         ]];
     } else {
         lbl = [cell.contentView viewWithTag:1001];
+        bar = [cell.contentView viewWithTag:1002];
     }
 
     NSString *line = self.visibleLines[indexPath.row];
@@ -266,12 +336,19 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
     lbl.lineBreakMode = self.wrapLines ? NSLineBreakByCharWrapping : NSLineBreakByTruncatingTail;
     lbl.attributedText = [self attributedLogLine:line severity:sev];
 
-    /* Subtle zebra striping + severity tint so wrapped lines are clearly separated */
     if (sev == TDLogSeverityError) {
-        cell.backgroundColor = [[UIColor systemRedColor] colorWithAlphaComponent:0.08];
+        bar.backgroundColor = [UIColor systemRedColor];
+        cell.backgroundColor = [[UIColor systemRedColor] colorWithAlphaComponent:0.07];
     } else if (sev == TDLogSeverityWarning) {
-        cell.backgroundColor = [[UIColor systemOrangeColor] colorWithAlphaComponent:0.08];
+        bar.backgroundColor = [UIColor systemOrangeColor];
+        cell.backgroundColor = [[UIColor systemOrangeColor] colorWithAlphaComponent:0.07];
+    } else if (sev == TDLogSeveritySuccess) {
+        bar.backgroundColor = [UIColor systemGreenColor];
+        cell.backgroundColor = (indexPath.row % 2 == 0)
+            ? [UIColor systemBackgroundColor]
+            : [UIColor secondarySystemBackgroundColor];
     } else {
+        bar.backgroundColor = [UIColor clearColor];
         cell.backgroundColor = (indexPath.row % 2 == 0)
             ? [UIColor systemBackgroundColor]
             : [UIColor secondarySystemBackgroundColor];

@@ -13,6 +13,12 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
     TDSettingsSectionCount,
 };
 
+typedef NS_ENUM(NSInteger, TDSwitchTag) {
+    TDSwitchTagAdvertiseExit = 1,
+    TDSwitchTagShieldsUp = 2,
+    TDSwitchTagAcceptRoutes = 3,
+};
+
 @interface TDSettingsViewController ()
 @property (nonatomic, strong, nullable) TDPrefs *prefs;
 @property (nonatomic, copy) NSArray<TDProfile *> *profiles;
@@ -121,8 +127,8 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case TDSettingsSectionRouting: return 4;
-        case TDSettingsSectionSubnets: return (NSInteger)[self.prefs subnetRoutesOnly].count + 1;
+        case TDSettingsSectionRouting: return 3; /* Offer Exit Node, Shields Up, Hostname */
+        case TDSettingsSectionSubnets: return 1 + (NSInteger)[self.prefs subnetRoutesOnly].count + 1; /* Accept Routes + CIDRs + Add */
         case TDSettingsSectionDaemon: return 4;
         case TDSettingsSectionAccounts: return (NSInteger)self.profiles.count + 2;
         case TDSettingsSectionPreferences: return 5;
@@ -132,28 +138,18 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == TDSettingsSectionRouting) {
-        if (indexPath.row < 3) {
+        if (indexPath.row == 0 || indexPath.row == 1) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
             cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
-            BOOL isOn = NO;
-            if (indexPath.row == 0) {
-                cell.textLabel.text = TDLoc(@"setting.advertise_exit");
-                cell.detailTextLabel.text = TDLoc(@"setting.advertise_exit_sub");
-                isOn = self.prefs.isAdvertisingExitNode;
-            } else if (indexPath.row == 1) {
-                cell.textLabel.text = TDLoc(@"setting.accept_routes");
-                cell.detailTextLabel.text = TDLoc(@"setting.accept_routes_sub");
-                isOn = self.prefs.routeAll;
-            } else {
-                cell.textLabel.text = TDLoc(@"setting.shields_up");
-                cell.detailTextLabel.text = TDLoc(@"setting.shields_up_sub");
-                isOn = self.prefs.shieldsUp;
-            }
+            BOOL isOn = (indexPath.row == 0) ? self.prefs.isAdvertisingExitNode : self.prefs.shieldsUp;
+            TDSwitchTag tag = (indexPath.row == 0) ? TDSwitchTagAdvertiseExit : TDSwitchTagShieldsUp;
+            cell.textLabel.text = (indexPath.row == 0) ? TDLoc(@"setting.advertise_exit") : TDLoc(@"setting.shields_up");
+            cell.detailTextLabel.text = (indexPath.row == 0) ? TDLoc(@"setting.advertise_exit_sub") : TDLoc(@"setting.shields_up_sub");
             cell.accessoryView = [TDUI switchWithInfoAccessoryOn:isOn
                                                          enabled:(self.prefs != nil)
-                                                             tag:indexPath.row
+                                                             tag:tag
                                                           target:self
                                                     switchAction:@selector(onRoutingSwitchChanged:)
                                                       infoAction:@selector(onRoutingInfoTapped:)];
@@ -167,12 +163,30 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
     }
 
     if (indexPath.section == TDSettingsSectionSubnets) {
+        if (indexPath.row == 0) {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.textLabel.text = TDLoc(@"setting.accept_routes");
+            cell.detailTextLabel.text = TDLoc(@"setting.accept_routes_sub");
+            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
+            cell.accessoryView = [TDUI switchWithInfoAccessoryOn:self.prefs.routeAll
+                                                         enabled:(self.prefs != nil)
+                                                             tag:TDSwitchTagAcceptRoutes
+                                                          target:self
+                                                    switchAction:@selector(onRoutingSwitchChanged:)
+                                                      infoAction:@selector(onRoutingInfoTapped:)];
+            return cell;
+        }
         NSArray<NSString *> *subnets = [self.prefs subnetRoutesOnly] ?: @[];
-        if (indexPath.row < (NSInteger)subnets.count) {
+        NSInteger subnetIdx = indexPath.row - 1;
+        if (subnetIdx < (NSInteger)subnets.count) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = subnets[indexPath.row];
+            cell.textLabel.text = subnets[subnetIdx];
             cell.textLabel.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightRegular];
+            cell.imageView.image = [UIImage systemImageNamed:@"point.topleft.down.curvedto.point.bottomright.up"];
+            cell.imageView.tintColor = [UIColor systemTealColor];
             return cell;
         }
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
@@ -291,7 +305,8 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == TDSettingsSectionSubnets) {
-        return indexPath.row < (NSInteger)[self.prefs subnetRoutesOnly].count;
+        NSInteger subnetCount = (NSInteger)[self.prefs subnetRoutesOnly].count;
+        return indexPath.row >= 1 && indexPath.row <= subnetCount;
     }
     if (indexPath.section == TDSettingsSectionAccounts && indexPath.row < (NSInteger)self.profiles.count) {
         TDProfile *p = self.profiles[indexPath.row];
@@ -304,8 +319,9 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
     if (editingStyle != UITableViewCellEditingStyleDelete) return;
     if (indexPath.section == TDSettingsSectionSubnets) {
         NSMutableArray<NSString *> *subnets = [[self.prefs subnetRoutesOnly] mutableCopy];
-        if (indexPath.row < (NSInteger)subnets.count) {
-            [subnets removeObjectAtIndex:indexPath.row];
+        NSInteger subnetIdx = indexPath.row - 1;
+        if (subnetIdx >= 0 && subnetIdx < (NSInteger)subnets.count) {
+            [subnets removeObjectAtIndex:(NSUInteger)subnetIdx];
             [self updateAdvertiseRoutesWithExitNode:self.prefs.isAdvertisingExitNode subnets:subnets];
         }
     } else if (indexPath.section == TDSettingsSectionAccounts) {
@@ -327,22 +343,22 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
 #pragma mark - Actions
 
 - (void)onRoutingInfoTapped:(UIButton *)sender {
-    if (sender.tag == 0) {
+    if (sender.tag == TDSwitchTagAdvertiseExit) {
         [TDUI presentInfoTitle:TDLoc(@"setting.advertise_exit") message:TDLoc(@"setting.advertise_exit_info") from:self];
-    } else if (sender.tag == 1) {
+    } else if (sender.tag == TDSwitchTagAcceptRoutes) {
         [TDUI presentInfoTitle:TDLoc(@"setting.accept_routes") message:TDLoc(@"setting.accept_routes_info") from:self];
-    } else if (sender.tag == 2) {
+    } else if (sender.tag == TDSwitchTagShieldsUp) {
         [TDUI presentInfoTitle:TDLoc(@"setting.shields_up") message:TDLoc(@"setting.shields_up_info") from:self];
     }
 }
 
 - (void)onRoutingSwitchChanged:(UISwitch *)sw {
     if (!self.prefs) return;
-    if (sw.tag == 0) {
+    if (sw.tag == TDSwitchTagAdvertiseExit) {
         [self updateAdvertiseRoutesWithExitNode:sw.isOn subnets:[self.prefs subnetRoutesOnly]];
-    } else if (sw.tag == 1) {
+    } else if (sw.tag == TDSwitchTagAcceptRoutes) {
         [self patchPrefs:@{@"RouteAll": @(sw.isOn), @"RouteAllSet": @YES}];
-    } else if (sw.tag == 2) {
+    } else if (sw.tag == TDSwitchTagShieldsUp) {
         [self patchPrefs:@{@"ShieldsUp": @(sw.isOn), @"ShieldsUpSet": @YES}];
     }
 }
@@ -371,11 +387,11 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
 
-    if (indexPath.section == TDSettingsSectionRouting && indexPath.row == 3) {
+    if (indexPath.section == TDSettingsSectionRouting && indexPath.row == 2) {
         [self promptEditHostname];
         return;
     }
-    if (indexPath.section == TDSettingsSectionSubnets && indexPath.row == (NSInteger)[self.prefs subnetRoutesOnly].count) {
+    if (indexPath.section == TDSettingsSectionSubnets && indexPath.row == 1 + (NSInteger)[self.prefs subnetRoutesOnly].count) {
         [self promptAddSubnet];
         return;
     }

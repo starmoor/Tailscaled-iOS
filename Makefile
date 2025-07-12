@@ -48,7 +48,6 @@ TS_OMIT_TAGS := \
 	ts_omit_synology \
 	ts_omit_syspolicy \
 	ts_omit_systray \
-	ts_omit_taildrop \
 	ts_omit_tailnetlock \
 	ts_omit_tap \
 	ts_omit_tpm \
@@ -118,7 +117,7 @@ $(APP_BIN): $(APP_SRCS) app/Info.plist | $(BUILD_DIR)
 	@mkdir -p "$(APP_DIR)"
 	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(IOS_MIN) \
 		-fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter \
-		-framework Foundation -framework UIKit -framework CoreGraphics -framework CoreImage -framework QuartzCore \
+		-framework Foundation -framework UIKit -framework CoreGraphics -framework CoreImage -framework QuartzCore -framework UniformTypeIdentifiers \
 		$(APP_SRCS) -o "$@"
 	@cp app/Info.plist "$(APP_DIR)/Info.plist"
 	@printf 'APPL????' > "$(APP_DIR)/PkgInfo"

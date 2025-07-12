@@ -23,6 +23,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)addProfile:(void (^)(NSError * _Nullable error))completion;
 - (void)deleteProfile:(NSString *)profileID completion:(void (^)(NSError * _Nullable error))completion;
 
+/* Taildrop */
+- (void)fetchWaitingFiles:(void (^)(NSArray<TDWaitingFile *> * _Nullable files, NSError * _Nullable error))completion;
+- (void)deleteWaitingFile:(NSString *)name completion:(void (^)(NSError * _Nullable error))completion;
+- (void)downloadWaitingFile:(NSString *)name toPath:(NSString *)destPath completion:(void (^)(NSError * _Nullable error))completion;
+- (void)sendFileAtPath:(NSString *)localPath filename:(NSString *)filename toPeerID:(NSString *)peerID completion:(void (^)(NSError * _Nullable error))completion;
+
 @end
 
 NS_ASSUME_NONNULL_END

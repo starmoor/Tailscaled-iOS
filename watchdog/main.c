@@ -18,6 +18,7 @@
 #include <notify.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -25,6 +26,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 extern char **environ;
@@ -32,6 +34,21 @@ extern char **environ;
 static const char *g_route_bin = "route";
 static dispatch_queue_t g_queue = NULL;
 static dispatch_source_t g_debounce_timer = NULL;
+
+static void log_guard(const char *fmt, ...) {
+    time_t now = time(NULL);
+    struct tm tm_now;
+    char ts[32] = "0000/00/00 00:00:00";
+    if (localtime_r(&now, &tm_now) != NULL) {
+        strftime(ts, sizeof(ts), "%Y/%m/%d %H:%M:%S", &tm_now);
+    }
+    fprintf(stderr, "%s [route-guard] ", ts);
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+}
 
 typedef struct {
     char ifname[IFNAMSIZ];
@@ -96,7 +113,7 @@ static int run_route(char *const argv[]) {
     pid_t pid = 0;
     int rc = posix_spawnp(&pid, g_route_bin, NULL, NULL, argv, environ);
     if (rc != 0) {
-        fprintf(stderr, "[route-guard] posix_spawnp(%s) failed: %s\n", g_route_bin, strerror(rc));
+        log_guard("posix_spawnp(%s) failed: %s", g_route_bin, strerror(rc));
         return -1;
     }
     int status = 0;
@@ -161,7 +178,7 @@ static void ensure_route(const char *family_flag, const char *cidr, const char *
         return;
     }
 
-    fprintf(stderr, "[route-guard] route %s missing or drifted; restoring via %s\n", cidr, ifname);
+    log_guard("route %s missing or drifted; restoring via %s", cidr, ifname);
     char *del_argv[] = {
         (char *)g_route_bin, "-q", "-n", "delete", (char *)family_flag, (char *)cidr, NULL
     };
@@ -172,9 +189,9 @@ static void ensure_route(const char *family_flag, const char *cidr, const char *
     };
     int rc = run_route(add_argv);
     if (rc == 0) {
-        fprintf(stderr, "[route-guard] restored %s -> %s\n", cidr, ifname);
+        log_guard("restored %s -> %s", cidr, ifname);
     } else {
-        fprintf(stderr, "[route-guard] failed to restore %s -> %s (rc=%d)\n", cidr, ifname, rc);
+        log_guard("failed to restore %s -> %s (rc=%d)", cidr, ifname, rc);
     }
 }
 
@@ -250,7 +267,7 @@ int main(int argc, char **argv) {
         }
     );
     if (status != NOTIFY_STATUS_OK) {
-        fprintf(stderr, "[route-guard] notify_register_dispatch failed: %u\n", status);
+        log_guard("notify_register_dispatch failed: %u", status);
         return 1;
     }
 
@@ -264,7 +281,7 @@ int main(int argc, char **argv) {
 
     /* Run an initial check shortly after startup */
     schedule_check(1000);
-    fprintf(stderr, "[route-guard] watching com.apple.system.config.network_change (route=%s)\n", g_route_bin);
+    log_guard("watching com.apple.system.config.network_change (route=%s)", g_route_bin);
 
     dispatch_main();
     return 0;

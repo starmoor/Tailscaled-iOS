@@ -2,14 +2,17 @@
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
 #import "TDModels.h"
+#import "TDTaildropViewController.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #pragma mark - TDPeerDetailViewController
 
-@interface TDPeerDetailViewController : UITableViewController
+@interface TDPeerDetailViewController : UITableViewController <UIDocumentPickerDelegate>
 @property (nonatomic, strong) TDPeer *peer;
 @property (nonatomic, strong) NSMutableArray<TDPingResult *> *pingHistory;
 @property (nonatomic, assign) BOOL pinging;
 @property (nonatomic, assign) BOOL pingInFlight;
+@property (nonatomic, assign) BOOL sendingFile;
 @property (nonatomic, strong, nullable) NSTimer *pingTimer;
 - (instancetype)initWithPeer:(TDPeer *)peer;
 @end
@@ -122,13 +125,14 @@
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return self.peer.isSelf ? 3 : 4;
+    return self.peer.isSelf ? 3 : 5;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 0) return TDLoc(@"section.peer_info");
     if (section == 1) return TDLoc(@"section.peer_conn");
     if (section == 2) return TDLoc(@"section.peer_routes");
+    if (section == 3) return TDLoc(@"taildrop.section");
     return TDLoc(@"section.ping");
 }
 
@@ -136,6 +140,7 @@
     if (section == 0) return 5;
     if (section == 1) return 4;
     if (section == 2) return 2;
+    if (section == 3) return 2;
     return 2 + (NSInteger)MIN(self.pingHistory.count, (NSUInteger)8);
 }
 
@@ -218,7 +223,21 @@
         return cell;
     }
 
-    /* Section 3: Live Disco Ping */
+    if (indexPath.section == 3) {
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        if (indexPath.row == 0) {
+            cell.textLabel.text = self.sendingFile ? TDLoc(@"taildrop.sending") : TDLoc(@"taildrop.send_file");
+            cell.textLabel.textColor = [UIColor systemBlueColor];
+            cell.imageView.image = [UIImage systemImageNamed:@"doc.badge.arrow.up"];
+        } else {
+            cell.textLabel.text = TDLoc(@"taildrop.send_text");
+            cell.textLabel.textColor = [UIColor systemBlueColor];
+            cell.imageView.image = [UIImage systemImageNamed:@"text.bubble"];
+        }
+        return cell;
+    }
+
+    /* Section 4: Live Disco Ping */
     if (indexPath.row == 0) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.textLabel.text = self.pinging ? TDLoc(@"ping.pause") : TDLoc(@"ping.start");
@@ -261,10 +280,126 @@
         if (val.length > 0) [TDUI copyText:val inView:self.navigationController.view];
     } else if (indexPath.section == 2 && indexPath.row == 0 && self.peer.primaryRoutes.count > 0) {
         [TDUI copyText:[self copyablePeerFieldAtTag:100] inView:self.navigationController.view];
-    } else if (indexPath.section == 3 && indexPath.row == 0) {
+    } else if (indexPath.section == 3) {
+        if (self.sendingFile) return;
+        if (indexPath.row == 0) [self pickFileToSend];
+        else [self promptSendTextSnippet];
+    } else if (indexPath.section == 4 && indexPath.row == 0) {
         if (self.pinging) [self stopPing];
         else [self startPing];
     }
+}
+
+#pragma mark - Taildrop Send (File & Text Snippet)
+
+- (void)pickFileToSend {
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeItem] asCopy:YES];
+    picker.delegate = self;
+    picker.allowsMultipleSelection = NO;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    NSURL *url = urls.firstObject;
+    if (!url) return;
+    [self sendLocalFileAtPath:url.path filename:url.lastPathComponent removeAfter:YES];
+}
+
+- (void)promptSendTextSnippet {
+    UIViewController *sheet = [UIViewController new];
+    sheet.view.backgroundColor = [UIColor systemBackgroundColor];
+    sheet.title = TDLoc(@"taildrop.send_text");
+
+    UITextView *tv = [UITextView new];
+    tv.font = [UIFont systemFontOfSize:16];
+    tv.layer.cornerRadius = 10;
+    tv.layer.borderWidth = 0.5;
+    tv.layer.borderColor = [UIColor separatorColor].CGColor;
+    tv.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    tv.textContainerInset = UIEdgeInsetsMake(12, 10, 12, 10);
+    tv.translatesAutoresizingMaskIntoConstraints = NO;
+    [sheet.view addSubview:tv];
+
+    UIButton *pasteBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButtonConfiguration *pCfg = [UIButtonConfiguration tintedButtonConfiguration];
+    pCfg.title = TDLoc(@"taildrop.paste_clipboard");
+    pCfg.image = [UIImage systemImageNamed:@"doc.on.clipboard"];
+    pCfg.imagePadding = 6;
+    pasteBtn.configuration = pCfg;
+    pasteBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [sheet.view addSubview:pasteBtn];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [tv.topAnchor constraintEqualToAnchor:sheet.view.safeAreaLayoutGuide.topAnchor constant:16],
+        [tv.leadingAnchor constraintEqualToAnchor:sheet.view.leadingAnchor constant:16],
+        [tv.trailingAnchor constraintEqualToAnchor:sheet.view.trailingAnchor constant:-16],
+        [tv.heightAnchor constraintEqualToConstant:180],
+        [pasteBtn.topAnchor constraintEqualToAnchor:tv.bottomAnchor constant:12],
+        [pasteBtn.leadingAnchor constraintEqualToAnchor:tv.leadingAnchor],
+    ]];
+
+    [pasteBtn addAction:[UIAction actionWithHandler:^(__kindof UIAction * _Nonnull a) {
+        NSString *clip = [UIPasteboard generalPasteboard].string;
+        if (clip.length > 0) tv.text = clip;
+    }] forControlEvents:UIControlEventTouchUpInside];
+
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:sheet];
+    __weak typeof(self) weakSelf = self;
+    __weak UIViewController *weakNav = nav;
+    sheet.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemCancel
+                                                                                           target:self
+                                                                                           action:@selector(dismissModalIfPresented)];
+    sheet.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:TDLoc(@"taildrop.send")
+                                                                               style:UIBarButtonItemStyleDone
+                                                                              target:nil
+                                                                              action:nil];
+    sheet.navigationItem.rightBarButtonItem.primaryAction = [UIAction actionWithTitle:TDLoc(@"taildrop.send")
+                                                                                image:nil
+                                                                           identifier:nil
+                                                                              handler:^(__kindof UIAction * _Nonnull a) {
+        NSString *text = tv.text ?: @"";
+        if (text.length == 0) return;
+        [weakNav dismissViewControllerAnimated:YES completion:^{
+            NSDateFormatter *df = [NSDateFormatter new];
+            df.dateFormat = @"HHmmss";
+            NSString *fname = [NSString stringWithFormat:@"snippet-%@.txt", [df stringFromDate:[NSDate date]]];
+            NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:fname];
+            NSError *wErr = nil;
+            [text writeToFile:tmpPath atomically:YES encoding:NSUTF8StringEncoding error:&wErr];
+            if (wErr) {
+                [TDUI presentError:wErr.localizedDescription from:weakSelf];
+            } else {
+                [weakSelf sendLocalFileAtPath:tmpPath filename:fname removeAfter:YES];
+            }
+        }];
+    }];
+
+    [self presentViewController:nav animated:YES completion:^{
+        [tv becomeFirstResponder];
+    }];
+}
+
+- (void)sendLocalFileAtPath:(NSString *)localPath filename:(NSString *)filename removeAfter:(BOOL)removeAfter {
+    self.sendingFile = YES;
+    [self.tableView reloadData];
+    [TDUI showToast:TDLoc(@"taildrop.sending") inView:self.navigationController.view];
+
+    __weak typeof(self) weakSelf = self;
+    [[TDLocalAPIClient shared] sendFileAtPath:localPath filename:filename toPeerID:self.peer.nodeID completion:^(NSError *error) {
+        if (removeAfter) {
+            [[NSFileManager defaultManager] removeItemAtPath:localPath error:nil];
+        }
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.sendingFile = NO;
+        [self.tableView reloadData];
+        if (error) {
+            [TDUI presentError:error.localizedDescription from:self];
+        } else {
+            [TDUI showToast:[NSString stringWithFormat:@"%@: %@", TDLoc(@"taildrop.sent"), filename]
+                     inView:self.navigationController.view];
+        }
+    }];
 }
 
 @end
@@ -302,6 +437,11 @@
     [rc addTarget:self action:@selector(refreshData) forControlEvents:UIControlEventValueChanged];
     self.refreshControl = rc;
 
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"tray.and.arrow.down"]
+                                                                              style:UIBarButtonItemStylePlain
+                                                                             target:self
+                                                                             action:@selector(openTaildropInbox)];
+
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(onSettingsChanged)
                                                  name:TDSettingsDidChangeNotification
@@ -310,6 +450,11 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)openTaildropInbox {
+    TDTaildropViewController *inbox = [TDTaildropViewController new];
+    [self.navigationController pushViewController:inbox animated:YES];
 }
 
 - (void)onSettingsChanged {

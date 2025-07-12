@@ -80,6 +80,12 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)pingFromDict:(NSDictionary *)dict;
 @end
 
+@interface TDWaitingFile : NSObject
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, assign) long long size;
++ (instancetype)fileFromDict:(NSDictionary *)dict;
+@end
+
 @interface TDFormatters : NSObject
 + (NSString *)formatBytes:(long long)bytes;
 + (NSString *)formatRelativeISO:(nullable NSString *)isoString;

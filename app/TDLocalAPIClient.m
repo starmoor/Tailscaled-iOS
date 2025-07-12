@@ -293,4 +293,58 @@ static NSData *TDDecodeChunked(NSData *raw) {
     }];
 }
 
+static NSString *TDEscapePathSegment(NSString *raw) {
+    static NSCharacterSet *allowed = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSMutableCharacterSet *cs = [NSMutableCharacterSet alphanumericCharacterSet];
+        [cs addCharactersInString:@"-._~"];
+        allowed = [cs copy];
+    });
+    return [raw stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: raw;
+}
+
+- (void)fetchWaitingFiles:(void (^)(NSArray<TDWaitingFile *> * _Nullable files, NSError * _Nullable error))completion {
+    [[TDHelperClient shared] localAPIWithMethod:@"GET" path:@"/localapi/v0/files/" body:nil completion:^(NSInteger code, NSData *respData, NSError *error) {
+        if (error) {
+            completion(nil, error);
+            return;
+        }
+        id obj = respData.length > 0 ? [NSJSONSerialization JSONObjectWithData:respData options:0 error:nil] : @[];
+        NSMutableArray<TDWaitingFile *> *out = [NSMutableArray array];
+        if ([obj isKindOfClass:[NSArray class]]) {
+            for (id item in obj) {
+                if ([item isKindOfClass:[NSDictionary class]]) {
+                    [out addObject:[TDWaitingFile fileFromDict:item]];
+                }
+            }
+        }
+        completion(out, nil);
+    }];
+}
+
+- (void)deleteWaitingFile:(NSString *)name completion:(void (^)(NSError * _Nullable error))completion {
+    NSString *path = [NSString stringWithFormat:@"/localapi/v0/files/%@", TDEscapePathSegment(name)];
+    [[TDHelperClient shared] localAPIWithMethod:@"DELETE" path:path body:nil completion:^(NSInteger code, NSData *respData, NSError *error) {
+        completion(error);
+    }];
+}
+
+- (void)downloadWaitingFile:(NSString *)name toPath:(NSString *)destPath completion:(void (^)(NSError * _Nullable error))completion {
+    [[TDHelperClient shared] fileGetEscapedFilename:TDEscapePathSegment(name) toPath:destPath completion:^(BOOL ok, NSString *err) {
+        if (ok) completion(nil);
+        else completion([NSError errorWithDomain:@"TailDeskTaildrop" code:1 userInfo:@{NSLocalizedDescriptionKey: err ?: @"Download failed"}]);
+    }];
+}
+
+- (void)sendFileAtPath:(NSString *)localPath filename:(NSString *)filename toPeerID:(NSString *)peerID completion:(void (^)(NSError * _Nullable error))completion {
+    [[TDHelperClient shared] filePutToPeer:TDEscapePathSegment(peerID)
+                           escapedFilename:TDEscapePathSegment(filename)
+                                 localPath:localPath
+                                completion:^(BOOL ok, NSString *err) {
+        if (ok) completion(nil);
+        else completion([NSError errorWithDomain:@"TailDeskTaildrop" code:1 userInfo:@{NSLocalizedDescriptionKey: err ?: @"Upload failed"}]);
+    }];
+}
+
 @end

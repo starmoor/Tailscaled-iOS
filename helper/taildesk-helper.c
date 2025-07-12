@@ -528,11 +528,205 @@ static int cmd_localapi(const char *jbroot, const char *method, const char *path
     return (status_code >= 200 && status_code < 300) ? 0 : 1;
 }
 
-int main(int argc, char **argv) {
-    if (argc < 2) {
-        fprintf(stderr, "Usage: taildesk-helper <daemon|route-check|set-port|get-info|read-log|clear-log|localapi> ...\n");
+static bool is_safe_url_segment(const char *s) {
+    if (!s || s[0] == '\0') return false;
+    for (const char *p = s; *p; p++) {
+        if (*p == '/' || *p == ' ' || *p == '\r' || *p == '\n') return false;
+    }
+    if (strcmp(s, ".") == 0 || strcmp(s, "..") == 0) return false;
+    return true;
+}
+
+static int connect_tailscaled_sock(const char *jbroot, int timeout_sec) {
+    char sock_path[PATH_MAX];
+    snprintf(sock_path, sizeof(sock_path), "%s/var/run/tailscaled.sock", jbroot);
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    struct timeval tv = {.tv_sec = timeout_sec, .tv_usec = 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    if (strlen(sock_path) >= sizeof(addr.sun_path)) {
+        close(fd);
+        return -1;
+    }
+    strcpy(addr.sun_path, sock_path);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        fprintf(stderr, "connect %s: %s\n", sock_path, strerror(errno));
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+/* Stream a local file to tailscaled's PUT /localapi/v0/file-put/<peerID>/<escapedName> */
+static int cmd_file_put(const char *jbroot, const char *peer_id, const char *escaped_name, const char *local_path) {
+    if (!is_safe_url_segment(peer_id) || !is_safe_url_segment(escaped_name)) {
+        fprintf(stderr, "invalid peer_id or filename\n");
         return 2;
     }
+    int in_fd = open(local_path, O_RDONLY);
+    if (in_fd < 0) {
+        perror("open input file");
+        return 1;
+    }
+    struct stat st;
+    if (fstat(in_fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(in_fd);
+        fprintf(stderr, "not a regular file\n");
+        return 1;
+    }
+
+    int fd = connect_tailscaled_sock(jbroot, 120);
+    if (fd < 0) {
+        close(in_fd);
+        return 1;
+    }
+
+    char req_hdr[4096];
+    int hlen = snprintf(req_hdr, sizeof(req_hdr),
+                        "PUT /localapi/v0/file-put/%s/%s HTTP/1.1\r\n"
+                        "Host: local-tailscaled.sock\r\n"
+                        "Content-Type: application/octet-stream\r\n"
+                        "Content-Length: %lld\r\n"
+                        "Connection: close\r\n\r\n",
+                        peer_id, escaped_name, (long long)st.st_size);
+    if (hlen <= 0 || (size_t)hlen >= sizeof(req_hdr) || !write_all(fd, req_hdr, (size_t)hlen)) {
+        close(in_fd);
+        close(fd);
+        return 1;
+    }
+
+    char buf[65536];
+    ssize_t n;
+    while ((n = read(in_fd, buf, sizeof(buf))) > 0) {
+        if (!write_all(fd, buf, (size_t)n)) {
+            close(in_fd);
+            close(fd);
+            fprintf(stderr, "socket write failed during upload\n");
+            return 1;
+        }
+    }
+    close(in_fd);
+    if (n < 0) {
+        close(fd);
+        perror("read input file");
+        return 1;
+    }
+
+    /* Read HTTP response */
+    char resp[16384];
+    size_t rlen = 0;
+    while (rlen + 1 < sizeof(resp) && (n = read(fd, resp + rlen, sizeof(resp) - 1 - rlen)) > 0) {
+        rlen += (size_t)n;
+    }
+    close(fd);
+    resp[rlen] = '\0';
+
+    const char *sep = memmem(resp, rlen, "\r\n\r\n", 4);
+    if (!sep) {
+        fprintf(stderr, "malformed HTTP response\n");
+        return 1;
+    }
+    int status_code = 0;
+    sscanf(resp, "HTTP/%*d.%*d %d", &status_code);
+    printf("STATUS %d\n", status_code);
+    const char *body = sep + 4;
+    size_t blen = rlen - (size_t)(body - resp);
+    if (blen > 0) fwrite(body, 1, blen, stdout);
+    return (status_code >= 200 && status_code < 300) ? 0 : 1;
+}
+
+/* Stream GET /localapi/v0/files/<escapedName> directly to dest_path owned by caller */
+static int cmd_file_get(const char *jbroot, const char *escaped_name, const char *dest_path,
+                        uid_t caller_uid, gid_t caller_gid) {
+    if (!is_safe_url_segment(escaped_name)) {
+        fprintf(stderr, "invalid filename\n");
+        return 2;
+    }
+    int fd = connect_tailscaled_sock(jbroot, 120);
+    if (fd < 0) return 1;
+
+    char req_hdr[4096];
+    int hlen = snprintf(req_hdr, sizeof(req_hdr),
+                        "GET /localapi/v0/files/%s HTTP/1.1\r\n"
+                        "Host: local-tailscaled.sock\r\n"
+                        "Connection: close\r\n\r\n",
+                        escaped_name);
+    if (hlen <= 0 || (size_t)hlen >= sizeof(req_hdr) || !write_all(fd, req_hdr, (size_t)hlen)) {
+        close(fd);
+        return 1;
+    }
+
+    /* Read until end of HTTP headers */
+    char hbuf[16384];
+    size_t hused = 0;
+    const char *sep = NULL;
+    ssize_t n;
+    while (hused < sizeof(hbuf) && (n = read(fd, hbuf + hused, sizeof(hbuf) - hused)) > 0) {
+        hused += (size_t)n;
+        sep = memmem(hbuf, hused, "\r\n\r\n", 4);
+        if (sep) break;
+    }
+    if (!sep) {
+        close(fd);
+        fprintf(stderr, "malformed HTTP response\n");
+        return 1;
+    }
+
+    size_t hdr_len = (size_t)(sep - hbuf);
+    int status_code = 0;
+    sscanf(hbuf, "HTTP/%*d.%*d %d", &status_code);
+    printf("STATUS %d\n", status_code);
+    if (status_code < 200 || status_code >= 300) {
+        const char *err_body = sep + 4;
+        size_t err_len = hused - hdr_len - 4;
+        if (err_len > 0) fwrite(err_body, 1, err_len, stdout);
+        close(fd);
+        return 1;
+    }
+
+    int out_fd = open(dest_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out_fd < 0) {
+        perror("open output file");
+        close(fd);
+        return 1;
+    }
+    (void)fchown(out_fd, caller_uid, caller_gid);
+
+    const char *initial = sep + 4;
+    size_t init_len = hused - hdr_len - 4;
+    bool ok = true;
+    if (init_len > 0 && !write_all(out_fd, initial, init_len)) {
+        ok = false;
+    }
+    char rbuf[65536];
+    while (ok && (n = read(fd, rbuf, sizeof(rbuf))) > 0) {
+        if (!write_all(out_fd, rbuf, (size_t)n)) {
+            ok = false;
+            break;
+        }
+    }
+    close(out_fd);
+    close(fd);
+    if (!ok) {
+        unlink(dest_path);
+        fprintf(stderr, "failed writing output file\n");
+        return 1;
+    }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) {
+        fprintf(stderr, "Usage: taildesk-helper <daemon|route-check|set-port|get-info|read-log|clear-log|localapi|file-put|file-get> ...\n");
+        return 2;
+    }
+
+    uid_t caller_uid = getuid();
+    gid_t caller_gid = getgid();
 
     /* Promote to root (binary is installed 4755 owned by root:wheel) */
     setgid(0);
@@ -566,6 +760,12 @@ int main(int argc, char **argv) {
     }
     if (strcmp(cmd, "localapi") == 0 && argc >= 4) {
         return cmd_localapi(jbroot, argv[2], argv[3]);
+    }
+    if (strcmp(cmd, "file-put") == 0 && argc >= 5) {
+        return cmd_file_put(jbroot, argv[2], argv[3], argv[4]);
+    }
+    if (strcmp(cmd, "file-get") == 0 && argc >= 4) {
+        return cmd_file_get(jbroot, argv[2], argv[3], caller_uid, caller_gid);
     }
 
     fprintf(stderr, "invalid arguments\n");

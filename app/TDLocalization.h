@@ -10,7 +10,7 @@ typedef NS_ENUM(NSInteger, TDLanguageOption) {
     TDLanguageSystem = 0,
     TDLanguageZhHans = 1,
     TDLanguageEn = 2,
-    TDLanguageJa = 3,
+    TDLanguageRu = 3,
 };
 
 typedef NS_ENUM(NSInteger, TDThemeOption) {

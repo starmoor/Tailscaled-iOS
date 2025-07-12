@@ -28,6 +28,15 @@ NS_ASSUME_NONNULL_BEGIN
                       body:(nullable NSData *)body
                 completion:(void (^)(NSInteger statusCode, NSData * _Nullable bodyData, NSError * _Nullable error))completion;
 
+- (void)filePutToPeer:(NSString *)peerID
+      escapedFilename:(NSString *)escapedFilename
+            localPath:(NSString *)localPath
+           completion:(void (^)(BOOL ok, NSString * _Nullable err))completion;
+
+- (void)fileGetEscapedFilename:(NSString *)escapedFilename
+                        toPath:(NSString *)destPath
+                    completion:(void (^)(BOOL ok, NSString * _Nullable err))completion;
+
 @end
 
 NS_ASSUME_NONNULL_END

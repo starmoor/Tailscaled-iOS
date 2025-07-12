@@ -235,4 +235,33 @@ static NSData *TDReadAllFD(int fd) {
     }];
 }
 
+- (void)filePutToPeer:(NSString *)peerID
+      escapedFilename:(NSString *)escapedFilename
+            localPath:(NSString *)localPath
+           completion:(void (^)(BOOL ok, NSString * _Nullable err))completion {
+    [self runArgs:@[@"file-put", peerID, escapedFilename, localPath] stdin:nil completion:^(TDHelperResult *res) {
+        if (res.exitCode == 0) {
+            completion(YES, nil);
+        } else {
+            NSString *msg = res.stderrString.length > 0 ? res.stderrString : res.stdoutString;
+            msg = [msg stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            completion(NO, msg.length > 0 ? msg : @"Taildrop upload failed");
+        }
+    }];
+}
+
+- (void)fileGetEscapedFilename:(NSString *)escapedFilename
+                        toPath:(NSString *)destPath
+                    completion:(void (^)(BOOL ok, NSString * _Nullable err))completion {
+    [self runArgs:@[@"file-get", escapedFilename, destPath] stdin:nil completion:^(TDHelperResult *res) {
+        if (res.exitCode == 0) {
+            completion(YES, nil);
+        } else {
+            NSString *msg = res.stderrString.length > 0 ? res.stderrString : res.stdoutString;
+            msg = [msg stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            completion(NO, msg.length > 0 ? msg : @"Taildrop download failed");
+        }
+    }];
+}
+
 @end

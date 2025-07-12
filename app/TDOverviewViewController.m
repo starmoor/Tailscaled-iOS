@@ -3,6 +3,7 @@
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
 #import "TDModels.h"
+#import "TDTaildropViewController.h"
 
 typedef NS_ENUM(NSInteger, TDOverviewSection) {
     TDOverviewSectionHero = 0,
@@ -17,6 +18,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 @property (nonatomic, strong, nullable) TDPrefs *prefs;
 @property (nonatomic, assign) BOOL daemonReachable;
 @property (nonatomic, assign) BOOL busy;
+@property (nonatomic, assign) NSInteger waitingFilesCount;
 @property (nonatomic, strong, nullable) NSTimer *pollTimer;
 @end
 
@@ -84,6 +86,16 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 
 - (void)refreshNow {
     [self refreshSilently];
+    __weak typeof(self) weakSelf = self;
+    [[TDLocalAPIClient shared] fetchWaitingFiles:^(NSArray<TDWaitingFile *> *files, NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || error) return;
+        NSInteger count = (NSInteger)files.count;
+        if (count != self.waitingFilesCount) {
+            self.waitingFilesCount = count;
+            [self.tableView reloadData];
+        }
+    }];
 }
 
 - (void)refreshSilently {
@@ -199,12 +211,11 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
         [sw addTarget:self action:@selector(onToggleConnect:) forControlEvents:UIControlEventValueChanged];
         rightCtrl = sw;
     } else if (!self.daemonReachable) {
-        UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-        [btn setTitle:TDLoc(@"action.start_daemon") forState:UIControlStateNormal];
-        btn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-        btn.backgroundColor = [[UIColor systemBlueColor] colorWithAlphaComponent:0.12];
-        btn.layer.cornerRadius = 14;
-        btn.contentEdgeInsets = UIEdgeInsetsMake(6, 12, 6, 12);
+        UIButtonConfiguration *cfg = [UIButtonConfiguration tintedButtonConfiguration];
+        cfg.title = TDLoc(@"action.start_daemon");
+        cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
+        UIButton *btn = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
         [btn addTarget:self action:@selector(onStartDaemonTapped) forControlEvents:UIControlEventTouchUpInside];
         rightCtrl = btn;
     }
@@ -371,7 +382,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
         case TDOverviewSectionHealth:
             return (NSInteger)self.status.health.count;
         case TDOverviewSectionActions:
-            return self.daemonReachable ? 3 : 1;
+            return self.daemonReachable ? 4 : 1;
     }
     return 0;
 }
@@ -452,10 +463,28 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
         cell.textLabel.textColor = [UIColor systemBlueColor];
         cell.imageView.image = [UIImage systemImageNamed:@"play.circle"];
     } else if (indexPath.row == 0) {
+        cell.textLabel.text = TDLoc(@"taildrop.title");
+        cell.imageView.image = [UIImage systemImageNamed:@"tray.and.arrow.down"];
+        cell.imageView.tintColor = [UIColor systemBlueColor];
+        if (self.waitingFilesCount > 0) {
+            NSString *badgeText = [NSString stringWithFormat:TDLoc(@"taildrop.inbox_count"), (long)self.waitingFilesCount];
+            UIView *pill = [TDUI pillBadgeWithText:badgeText color:[UIColor systemBlueColor]];
+            UIImageSymbolConfiguration *chCfg = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold];
+            UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:chCfg]];
+            chev.tintColor = [UIColor tertiaryLabelColor];
+            chev.frame = CGRectMake(CGRectGetWidth(pill.frame) + 8, (CGRectGetHeight(pill.frame) - 14) / 2.0, 9, 14);
+            UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetMaxX(chev.frame), CGRectGetHeight(pill.frame))];
+            [acc addSubview:pill];
+            [acc addSubview:chev];
+            cell.accessoryView = acc;
+        } else {
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        }
+    } else if (indexPath.row == 1) {
         cell.textLabel.text = TDLoc(@"action.route_check");
         cell.textLabel.textColor = [UIColor systemBlueColor];
         cell.imageView.image = [UIImage systemImageNamed:@"arrow.triangle.branch"];
-    } else if (indexPath.row == 1) {
+    } else if (indexPath.row == 2) {
         cell.textLabel.text = TDLoc(@"action.restart_daemon");
         cell.imageView.image = [UIImage systemImageNamed:@"arrow.clockwise"];
     } else {
@@ -536,6 +565,9 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
         if (!self.daemonReachable) {
             [self runDaemonAction:@"start"];
         } else if (indexPath.row == 0) {
+            TDTaildropViewController *inbox = [TDTaildropViewController new];
+            [self.navigationController pushViewController:inbox animated:YES];
+        } else if (indexPath.row == 1) {
             [[TDHelperClient shared] routeCheck:^(BOOL ok, NSString *output) {
                 if (ok) {
                     NSString *msg = output.length > 0 ? output : TDLoc(@"toast.routes_ok");
@@ -544,7 +576,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
                     [TDUI presentError:output.length > 0 ? output : @"route-check failed" from:self];
                 }
             }];
-        } else if (indexPath.row == 1) {
+        } else if (indexPath.row == 2) {
             [self runDaemonAction:@"restart"];
         } else {
             UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"alert.stop_daemon_title")

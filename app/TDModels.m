@@ -226,6 +226,17 @@ static long long TDI64(id val) {
 
 @end
 
+@implementation TDWaitingFile
+
++ (instancetype)fileFromDict:(NSDictionary *)dict {
+    TDWaitingFile *f = [TDWaitingFile new];
+    f.name = TDStr(dict[@"Name"]);
+    f.size = [dict[@"Size"] respondsToSelector:@selector(longLongValue)] ? [dict[@"Size"] longLongValue] : 0;
+    return f;
+}
+
+@end
+
 @implementation TDFormatters
 
 + (NSString *)formatBytes:(long long)bytes {

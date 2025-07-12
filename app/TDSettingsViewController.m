@@ -288,7 +288,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     switch ([TDPreferences language]) {
         case TDLanguageZhHans: return TDLoc(@"lang.zh");
         case TDLanguageEn: return TDLoc(@"lang.en");
-        case TDLanguageJa: return TDLoc(@"lang.ja");
+        case TDLanguageRu: return TDLoc(@"lang.ru");
         default: return TDLoc(@"lang.system");
     }
 }
@@ -595,7 +595,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
         @[TDLoc(@"lang.system"), @(TDLanguageSystem)],
         @[TDLoc(@"lang.zh"), @(TDLanguageZhHans)],
         @[TDLoc(@"lang.en"), @(TDLanguageEn)],
-        @[TDLoc(@"lang.ja"), @(TDLanguageJa)],
+        @[TDLoc(@"lang.ru"), @(TDLanguageRu)],
     ];
     for (NSArray *pair in items) {
         [ac addAction:[UIAlertAction actionWithTitle:pair[0] style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull a) {

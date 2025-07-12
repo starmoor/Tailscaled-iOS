@@ -251,22 +251,31 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
     else if (sev == TDLogSeverityWarning) bodyColor = [UIColor systemOrangeColor];
     else if (sev == TDLogSeveritySuccess) bodyColor = [UIColor systemGreenColor];
 
-    /* Compact YYYY/MM/DD HH:MM:SS -> HH:MM:SS to preserve horizontal space */
+    /* Show full YYYY/MM/DD HH:MM:SS when wrapping is ON; compact to HH:MM:SS when single-line */
     if (line.length >= 20 &&
         [line characterAtIndex:4] == '/' && [line characterAtIndex:7] == '/' &&
         [line characterAtIndex:13] == ':' && [line characterAtIndex:16] == ':') {
-        NSString *hhmmss = [line substringWithRange:NSMakeRange(11, 8)];
+        NSString *ts = self.wrapLines
+            ? [line substringWithRange:NSMakeRange(0, 19)]
+            : [line substringWithRange:NSMakeRange(11, 8)];
         NSString *rest = [line substringFromIndex:19];
-        NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:hhmmss
+        NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:ts
                                                                                  attributes:@{
             NSFontAttributeName: timeFont,
             NSForegroundColorAttributeName: [UIColor secondaryLabelColor],
         }];
-        [attr appendAttributedString:[[NSAttributedString alloc] initWithString:rest
-                                                                     attributes:@{
+        NSMutableAttributedString *restAttr = [[NSMutableAttributedString alloc] initWithString:rest
+                                                                                     attributes:@{
             NSFontAttributeName: bodyFont,
             NSForegroundColorAttributeName: bodyColor,
-        }]];
+        }];
+        NSRange guardRange = [rest rangeOfString:@"[route-guard]"];
+        if (guardRange.location != NSNotFound) {
+            [restAttr addAttribute:NSForegroundColorAttributeName
+                             value:[UIColor systemTealColor]
+                             range:guardRange];
+        }
+        [attr appendAttributedString:restAttr];
         return attr;
     }
 

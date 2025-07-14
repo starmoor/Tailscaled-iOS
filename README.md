@@ -4,6 +4,12 @@
 
 iOS 后台 Tailscale 服务与控制 App（TailDesk），与 VPN 可同时打开。基于官方 [tailscale/tailscale](https://github.com/tailscale/tailscale)（`v1.106.5`）打少量 iOS 补丁构建，切换 Wi-Fi / 蜂窝网络时自动维护组网路由。
 
+## 没用过 Tailscale？
+
+Tailscale 可以把你的手机、家里电脑、NAS、服务器连成同一个虚拟局域网，不需要公网 IP，也不用折腾路由器端口转发。
+
+**常见场景**：出门在外用流量时，可以直接用手机访问家里的 NAS 看电影、远程连电脑、进软路由后台，或者跨设备互传文件。这个插件让 Tailscale 作为服务在后台常驻。
+
 ## 支持的功能
 
 - 后台常驻运行，支持开机自启、手动启停与自定义监听端口
@@ -29,6 +35,12 @@ iOS 后台 Tailscale 服务与控制 App（TailDesk），与 VPN 可同时打开
 # English
 
 Background Tailscale daemon and control app (TailDesk) for iOS that runs alongside other VPN apps. Built from upstream [tailscale/tailscale](https://github.com/tailscale/tailscale) (`v1.106.5`) with a small iOS patch series and automatic route restoration across network changes.
+
+## New to Tailscale?
+
+Tailscale connects your phone, home computer, NAS, and servers into a single private virtual LAN—no public IP or router port forwarding required.
+
+**Example use case**: When you're out on cellular data, you can reach your home NAS to stream movies, remote into your computer, open your router dashboard, or transfer files between devices. This package keeps Tailscale running as a background service.
 
 ## Supported Features
 

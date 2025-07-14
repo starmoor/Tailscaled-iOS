@@ -25,7 +25,7 @@ index 3a1d897..a29b8b0 100644
  package tailssh
  
 diff --git a/ssh/tailssh/connmonitor.go b/ssh/tailssh/connmonitor.go
-index a850c7d..f48bc2b 100644
+index a850c7d..7663682 100644
 --- a/ssh/tailssh/connmonitor.go
 +++ b/ssh/tailssh/connmonitor.go
 @@ -1,7 +1,7 @@
@@ -37,8 +37,25 @@ index a850c7d..f48bc2b 100644
  
  package tailssh
  
+@@ -9,7 +9,6 @@
+ 	"context"
+ 	"errors"
+ 	"fmt"
+-	"os"
+ 	"strconv"
+ 	"sync"
+ 	"time"
+@@ -53,7 +52,7 @@ func (c *conn) connMonitor() (*monitorClient, error) {
+ 	// same path from srv.tailscaledPath.
+ 	exe := c.srv.tailscaledPath
+ 	if exe == "" {
+-		exe, err = os.Executable()
++		exe, err = tailscaledExecutable()
+ 		if err != nil {
+ 			return nil, fmt.Errorf("ssh-monitor: executable: %w", err)
+ 		}
 diff --git a/ssh/tailssh/fwdchild.go b/ssh/tailssh/fwdchild.go
-index a2100fe..4e0e902 100644
+index a2100fe..b8f71e0 100644
 --- a/ssh/tailssh/fwdchild.go
 +++ b/ssh/tailssh/fwdchild.go
 @@ -1,7 +1,7 @@
@@ -59,6 +76,15 @@ index a2100fe..4e0e902 100644
  		groups = groups[:16]
  	}
  	return groups
+@@ -125,7 +125,7 @@ func fwdCredGroups(gid uint32, gids []uint32) []uint32 {
+ // socketpair. The child inherits its socketpair end as fd 3, passed
+ // as --fd=3.
+ func fwdSpawnChild(m *monitor, spec fwdChildSpec) (*exec.Cmd, *net.UnixConn, error) {
+-	exe, err := os.Executable()
++	exe, err := tailscaledExecutable()
+ 	if err != nil {
+ 		return nil, nil, fmt.Errorf("ssh-fwd: os.Executable: %w", err)
+ 	}
 diff --git a/ssh/tailssh/fwdmonitor.go b/ssh/tailssh/fwdmonitor.go
 index 0cf6461..ab3ef62 100644
 --- a/ssh/tailssh/fwdmonitor.go
@@ -166,7 +192,7 @@ index af4e773..d238d8c 100644
  // monitorClient is tailscaled's side of the ssh-monitor RPC channel.
  // It spawns the per-connection monitor process, re-exec'ing the
 diff --git a/ssh/tailssh/monitor_other.go b/ssh/tailssh/monitor_other.go
-index d295478..77affdc 100644
+index d295478..602c018 100644
 --- a/ssh/tailssh/monitor_other.go
 +++ b/ssh/tailssh/monitor_other.go
 @@ -1,11 +1,14 @@
@@ -186,22 +212,30 @@ index d295478..77affdc 100644
  
  // monChildAttr returns the SysProcAttr for one monitor child. This
  // variant carries no Pdeathsig because that field does not exist on
-@@ -26,6 +29,15 @@ func scrubFds() error {
+@@ -26,7 +29,22 @@ func scrubFds() error {
  	if err := scrubFdsByScan("/dev/fd"); err == nil {
  		return nil
  	}
-+	if err := scrubFdsByScan("/proc/self/fd"); err == nil {
+-	return scrubFdsByScan("/proc/self/fd")
++	err := scrubFdsByScan("/proc/self/fd")
++	if err == nil {
 +		return nil
 +	}
 +	if runtime.GOOS == "ios" {
-+		for fd := 3; fd < 1024; fd++ {
++		maxFD := 1024
++		var rlim syscall.Rlimit
++		if syscall.Getrlimit(syscall.RLIMIT_NOFILE, &rlim) == nil && rlim.Cur > 0 {
++			maxFD = min(int(rlim.Cur), 65536)
++		}
++		for fd := 3; fd < maxFD; fd++ {
 +			syscall.CloseOnExec(fd)
 +		}
 +		return nil
 +	}
- 	return scrubFdsByScan("/proc/self/fd")
++	return err
  }
  
+ // fwdChildAttr returns the SysProcAttr for a one-shot forwarding child
 diff --git a/ssh/tailssh/monitor_rpc.go b/ssh/tailssh/monitor_rpc.go
 index 84d8b39..74005fb 100644
 --- a/ssh/tailssh/monitor_rpc.go
@@ -268,7 +302,7 @@ index d872aed..dca1fc7 100644
  package tailssh
  
 diff --git a/ssh/tailssh/tailssh.go b/ssh/tailssh/tailssh.go
-index a893a66..936f82e 100644
+index a893a66..86d6fd4 100644
 --- a/ssh/tailssh/tailssh.go
 +++ b/ssh/tailssh/tailssh.go
 @@ -1,7 +1,7 @@
@@ -280,19 +314,27 @@ index a893a66..936f82e 100644
  
  // Package tailssh is an SSH server integrated into Tailscale.
  package tailssh
-@@ -143,7 +143,11 @@ func init() {
+@@ -137,11 +137,19 @@ func (srv *server) now() time.Time {
+ 	return time.Now()
+ }
+ 
++func tailscaledExecutable() (string, error) {
++	exe, err := os.Executable()
++	if err != nil && runtime.GOOS == "ios" && len(os.Args) > 0 && os.Args[0] != "" {
++		return os.Args[0], nil
++	}
++	return exe, err
++}
++
+ func init() {
+ 	feature.HookGetSSHHostKeyPublicStrings.Set(getHostKeyPublicStrings)
+ 	ipnlocal.RegisterC2N("/ssh/usernames", handleC2NSSHUsernames)
  	ipnlocal.RegisterNewSSHServer(func(logf logger.Logf, lb *ipnlocal.LocalBackend) (ipnlocal.SSHServer, error) {
- 		tsd, err := os.Executable()
+-		tsd, err := os.Executable()
++		tsd, err := tailscaledExecutable()
  		if err != nil {
--			return nil, err
-+			if runtime.GOOS == "ios" && len(os.Args) > 0 {
-+				tsd = os.Args[0]
-+			} else {
-+				return nil, err
-+			}
+ 			return nil, err
  		}
- 		srv := &server{
- 			lb:             lb,
 diff --git a/ssh/tailssh/user.go b/ssh/tailssh/user.go
 index ac20e73..43295d7 100644
 --- a/ssh/tailssh/user.go
@@ -307,7 +349,7 @@ index ac20e73..43295d7 100644
  package tailssh
  
 diff --git a/ssh/tailssh/user_unix.go b/ssh/tailssh/user_unix.go
-index d482b09..ae0766b 100644
+index d482b09..e51dfa3 100644
 --- a/ssh/tailssh/user_unix.go
 +++ b/ssh/tailssh/user_unix.go
 @@ -1,7 +1,7 @@
@@ -319,7 +361,7 @@ index d482b09..ae0766b 100644
  
  package tailssh
  
-@@ -46,26 +46,60 @@ func (u *userMeta) LoginShell() string {
+@@ -46,26 +46,65 @@ func (u *userMeta) LoginShell() string {
  	if runtime.GOOS == "plan9" {
  		return "/bin/rc"
  	}
@@ -364,8 +406,13 @@ index d482b09..ae0766b 100644
 +	return sh
 +}
 +
++func isExecutableFile(path string) bool {
++	fi, err := os.Stat(path)
++	return err == nil && !fi.IsDir() && fi.Mode()&0111 != 0
++}
++
 +func resolveIOSShell(sh string) string {
-+	if _, err := os.Stat(sh); err == nil {
++	if isExecutableFile(sh) {
 +		return sh
 +	}
 +	jbRoot := os.Getenv("TAILSCALE_IOS_JBROOT")
@@ -389,7 +436,7 @@ index d482b09..ae0766b 100644
 +		"/bin/sh",
 +	}
 +	for _, c := range candidates {
-+		if _, err := os.Stat(c); err == nil {
++		if isExecutableFile(c) {
 +			return c
 +		}
 +	}

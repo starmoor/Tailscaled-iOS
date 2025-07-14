@@ -277,16 +277,21 @@ static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSStri
     return nil;
 }
 
+- (void)openSettingsAndPerform:(void (^)(TDSettingsViewController *settingsVC))block {
+    UINavigationController *nav = [self selectTabWithRootClass:[TDSettingsViewController class]];
+    if (!nav) return;
+    [nav popToRootViewControllerAnimated:NO];
+    UIViewController *root = nav.viewControllers.firstObject;
+    if ([root isKindOfClass:[TDSettingsViewController class]] && block) {
+        block((TDSettingsViewController *)root);
+    }
+}
+
 - (void)handleMetricTapped:(NSInteger)index {
     if (index == 0) {
         [self selectTabWithRootClass:[TDDevicesViewController class]];
     } else if (index == 1) {
-        UINavigationController *nav = [self selectTabWithRootClass:[TDSettingsViewController class]];
-        if (nav) {
-            [nav popToRootViewControllerAnimated:NO];
-            UIViewController *root = nav.viewControllers.firstObject;
-            if ([root isKindOfClass:[TDSettingsViewController class]]) [(TDSettingsViewController *)root scrollToAdvertiseExitNode];
-        }
+        [self openSettingsAndPerform:^(TDSettingsViewController *vc) { [vc scrollToAdvertiseExitNode]; }];
     } else if (index == 2) {
         [self.navigationController pushViewController:[TDExitNodeViewController new] animated:YES];
     }
@@ -360,14 +365,7 @@ static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSStri
             BOOL noACL = [self.status hasSSHPolicyWarning];
             UIView *statusView = [TDUI statusDotViewWithText:TDLoc(noACL ? @"setting.ssh_no_acl" : @"state.enabled")
                                                        color:(noACL ? [UIColor systemOrangeColor] : [UIColor systemGreenColor])];
-            UIImageSymbolConfiguration *chCfg = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold];
-            UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:chCfg]];
-            chev.tintColor = [UIColor tertiaryLabelColor];
-            chev.frame = CGRectMake(CGRectGetWidth(statusView.frame) + 8, (CGRectGetHeight(statusView.frame) - 14) / 2.0, 9, 14);
-            UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetMaxX(chev.frame), CGRectGetHeight(statusView.frame))];
-            [acc addSubview:statusView];
-            [acc addSubview:chev];
-            cell.accessoryView = acc;
+            cell.accessoryView = [TDUI accessoryWithChevron:statusView];
             cell.accessoryType = UITableViewCellAccessoryNone;
             return cell;
         }
@@ -434,14 +432,7 @@ static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSStri
         if (self.waitingFilesCount > 0) {
             NSString *badgeText = [NSString stringWithFormat:TDLoc(@"taildrop.inbox_count"), (long)self.waitingFilesCount];
             UIView *pill = [TDUI pillBadgeWithText:badgeText color:[UIColor systemBlueColor]];
-            UIImageSymbolConfiguration *chCfg = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold];
-            UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:chCfg]];
-            chev.tintColor = [UIColor tertiaryLabelColor];
-            chev.frame = CGRectMake(CGRectGetWidth(pill.frame) + 8, (CGRectGetHeight(pill.frame) - 14) / 2.0, 9, 14);
-            UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetMaxX(chev.frame), CGRectGetHeight(pill.frame))];
-            [acc addSubview:pill];
-            [acc addSubview:chev];
-            cell.accessoryView = acc;
+            cell.accessoryView = [TDUI accessoryWithChevron:pill];
         } else {
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
@@ -510,23 +501,13 @@ static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSStri
                     [[UIApplication sharedApplication] openURL:[TDUI adminConsoleURLForControlURL:weakSelf.prefs.controlURL path:@"/admin/acls"] options:@{} completionHandler:nil];
                 }]];
                 [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.open_settings") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-                    UINavigationController *nav = [weakSelf selectTabWithRootClass:[TDSettingsViewController class]];
-                    if (nav) {
-                        [nav popToRootViewControllerAnimated:NO];
-                        UIViewController *root = nav.viewControllers.firstObject;
-                        if ([root isKindOfClass:[TDSettingsViewController class]]) [(TDSettingsViewController *)root scrollToTailscaleSSH];
-                    }
+                    [weakSelf openSettingsAndPerform:^(TDSettingsViewController *vc) { [vc scrollToTailscaleSSH]; }];
                 }]];
                 [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
                 [self presentViewController:ac animated:YES completion:nil];
                 return;
             }
-            UINavigationController *nav = [self selectTabWithRootClass:[TDSettingsViewController class]];
-            if (nav) {
-                [nav popToRootViewControllerAnimated:NO];
-                UIViewController *root = nav.viewControllers.firstObject;
-                if ([root isKindOfClass:[TDSettingsViewController class]]) [(TDSettingsViewController *)root scrollToTailscaleSSH];
-            }
+            [self openSettingsAndPerform:^(TDSettingsViewController *vc) { [vc scrollToTailscaleSSH]; }];
             return;
         }
         NSString *val = [self deviceFieldValueAtRow:indexPath.row];

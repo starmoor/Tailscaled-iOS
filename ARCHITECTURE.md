@@ -34,4 +34,4 @@
   - 状态目录：`var/lib/tailscale/`（`tailscaled.state`，`0700`，跨版本升级保留登录态）
   - LocalAPI Socket：`var/run/tailscaled.sock`（`0666` + Darwin `LOCAL_PEERCRED`）
   - 运行日志：`var/log/tailscale-ios.log`（`tailscaled`）与 `var/log/tailscale-route-guard.log`（路由守护）
-  - 可选环境覆盖：`etc/taildesk.env` 与 `etc/tailscale-ios.env`（支持 `GOMEMLIMIT`、`GOGC`、`TAILSCALED_PORT`、`TAILSCALED_EXTRA_ARGS`）
+  - 可选环境覆盖：`etc/taildesk.env` 与 `etc/tailscale-ios.env`（支持 `GOMEMLIMIT`、`GOGC`、`TAILSCALED_PORT`、`TAILSCALED_EXTRA_ARGS`、`TAILSCALE_SSH_DEFAULT_PATH`）

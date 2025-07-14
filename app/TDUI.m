@@ -276,6 +276,19 @@ static UIViewController *TDTopPresenter(UIViewController *vc) {
     return lbl;
 }
 
++ (UIView *)accessoryWithChevron:(UIView *)leadingView {
+    UIImageSymbolConfiguration *chCfg = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold];
+    UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:chCfg]];
+    chev.tintColor = [UIColor tertiaryLabelColor];
+    CGFloat h = MAX(CGRectGetHeight(leadingView.frame), 14.0);
+    leadingView.frame = CGRectMake(0, (h - CGRectGetHeight(leadingView.frame)) / 2.0, CGRectGetWidth(leadingView.frame), CGRectGetHeight(leadingView.frame));
+    chev.frame = CGRectMake(CGRectGetWidth(leadingView.frame) + 8, (h - 14.0) / 2.0, 9.0, 14.0);
+    UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetMaxX(chev.frame), h)];
+    [acc addSubview:leadingView];
+    [acc addSubview:chev];
+    return acc;
+}
+
 + (UIView *)switchWithInfoAccessoryOn:(BOOL)isOn
                               enabled:(BOOL)enabled
                                   tag:(NSInteger)tag

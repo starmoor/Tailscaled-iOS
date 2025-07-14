@@ -25,6 +25,17 @@ NS_ASSUME_NONNULL_BEGIN
               confirmTitle:(NSString *)confirmTitle
                  onConfirm:(void (^)(void))onConfirm;
 
++ (void)presentSSHInfoFrom:(UIViewController *)vc
+                controlURL:(nullable NSString *)controlURL;
+
++ (void)presentSSHEnableConfirmFrom:(UIViewController *)vc
+                           onEnable:(void (^)(void))onEnable
+                           onCancel:(void (^)(void))onCancel;
+
++ (void)presentPendingSubnetInfoFrom:(UIViewController *)vc
+                                cidr:(NSString *)cidr
+                          controlURL:(nullable NSString *)controlURL;
+
 + (NSString *)currentLanguageTitle;
 + (NSString *)currentThemeTitle;
 + (NSString *)formattedUptime:(long)sec;

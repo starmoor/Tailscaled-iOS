@@ -38,17 +38,20 @@ ENV_FILE="${REAL_ROOT}/etc/tailscale-ios.env"
 
 export PATH="${REAL_ROOT}/usr/sbin:${REAL_ROOT}/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export TAILSCALE_IOS_JBROOT="${REAL_ROOT}"
-if [ -n "${REAL_ROOT}" ]; then
-    export TAILSCALE_SSH_DEFAULT_PATH="${TAILSCALE_SSH_DEFAULT_PATH:-${REAL_ROOT}/usr/local/sbin:${REAL_ROOT}/usr/local/bin:${REAL_ROOT}/usr/sbin:${REAL_ROOT}/usr/bin:${REAL_ROOT}/sbin:${REAL_ROOT}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
-fi
 export GOMEMLIMIT="${GOMEMLIMIT:-40MiB}"
 export GOGC="${GOGC:-25}"
 export TS_DEBUG_DISABLE_PORTLIST="true"
 
-# Optional user overrides (e.g. GOMEMLIMIT, GOGC, TAILSCALED_EXTRA_ARGS)
+# Optional user overrides (e.g. GOMEMLIMIT, GOGC, TAILSCALED_EXTRA_ARGS, TAILSCALE_SSH_DEFAULT_PATH)
 if [ -r "$ENV_FILE" ]; then
     # shellcheck disable=SC1090
     . "$ENV_FILE"
+fi
+
+if [ -n "${TAILSCALE_SSH_DEFAULT_PATH:-}" ]; then
+    export TAILSCALE_SSH_DEFAULT_PATH
+elif [ -n "${REAL_ROOT}" ]; then
+    export TAILSCALE_SSH_DEFAULT_PATH="${REAL_ROOT}/usr/local/sbin:${REAL_ROOT}/usr/local/bin:${REAL_ROOT}/usr/sbin:${REAL_ROOT}/usr/bin:${REAL_ROOT}/sbin:${REAL_ROOT}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 fi
 
 mkdir -p "$STATE_DIR" "$RUN_DIR" "$LOG_DIR"

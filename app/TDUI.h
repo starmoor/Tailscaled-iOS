@@ -19,6 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (UIActivityIndicatorView *)spinnerAccessory;
 + (UIView *)statusDotViewWithText:(NSString *)text color:(UIColor *)color;
 + (UIView *)pillBadgeWithText:(NSString *)text color:(UIColor *)color;
++ (UIView *)accessoryWithChevron:(UIView *)leadingView;
 + (UIView *)switchWithInfoAccessoryOn:(BOOL)isOn
                               enabled:(BOOL)enabled
                                   tag:(NSInteger)tag

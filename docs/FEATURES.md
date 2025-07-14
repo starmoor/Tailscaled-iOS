@@ -27,7 +27,7 @@ TailDesk is a resident Tailscale daemon, route watchdog, and native UIKit contro
 - **Global Exit Node**: select any peer advertising an Exit Node (uses `/1` split routes on iOS to avoid colliding with the system default gateway), toggle **Allow LAN Access** (`ExitNodeAllowLANAccess`), with live switching transition feedback
 - **Advertise Exit Node**: share this iPhone's network as an Exit Node (`0.0.0.0/0` + `::/0`)
 - **Subnet Routes**: toggle **Accept Routes** (`RouteAll`), add IPv4/IPv6 CIDR routes via compact structured CIDR input, and swipe-to-delete
-- **Shields Up** (`ShieldsUp`) and custom device **Hostname**
+- **Shields Up** (`ShieldsUp`), **Tailscale SSH** (`RunSSH`, off by default, confirmation prompt on enable, live ACL policy warning indicator and Overview `IP:22` quick entry), and custom device **Hostname**
 
 ### 5. Network Diagnostics & Route Watchdog
 - **Network Diagnostics**: runs `tailscale netcheck --format=json` via `taildesk-helper` combined with `/localapi/v0/derpmap` to display UDP status, NAT type, mapped IPv4/IPv6 endpoints, port mapping protocols, Home DERP, and color-coded DERP region latencies

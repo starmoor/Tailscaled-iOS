@@ -109,6 +109,46 @@
     [vc presentViewController:ac animated:YES completion:nil];
 }
 
++ (void)presentSSHInfoFrom:(UIViewController *)vc
+                controlURL:(nullable NSString *)controlURL {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"setting.ssh")
+                                                                message:TDLoc(@"setting.ssh_info")
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.admin_console") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [[UIApplication sharedApplication] openURL:[TDUI adminConsoleURLForControlURL:controlURL path:@"/admin/acls"] options:@{} completionHandler:nil];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.ok") style:UIAlertActionStyleCancel handler:nil]];
+    [vc presentViewController:ac animated:YES completion:nil];
+}
+
++ (void)presentSSHEnableConfirmFrom:(UIViewController *)vc
+                           onEnable:(void (^)(void))onEnable
+                           onCancel:(void (^)(void))onCancel {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"setting.ssh_confirm_title")
+                                                                message:TDLoc(@"setting.ssh_confirm_msg")
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
+        if (onCancel) onCancel();
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.enable") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        if (onEnable) onEnable();
+    }]];
+    [vc presentViewController:ac animated:YES completion:nil];
+}
+
++ (void)presentPendingSubnetInfoFrom:(UIViewController *)vc
+                                cidr:(NSString *)cidr
+                          controlURL:(nullable NSString *)controlURL {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:cidr
+                                                                message:TDLoc(@"subnet.pending_msg")
+                                                         preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.admin_console") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [[UIApplication sharedApplication] openURL:[TDUI adminConsoleURLForControlURL:controlURL path:@"/admin/machines"] options:@{} completionHandler:nil];
+    }]];
+    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [vc presentViewController:ac animated:YES completion:nil];
+}
+
 + (NSString *)currentLanguageTitle {
     switch ([TDPreferences language]) {
         case TDLanguageZhHans: return TDLoc(@"lang.zh");

@@ -18,6 +18,16 @@ typedef NS_ENUM(NSInteger, TDSettingsSection) {
     TDSettingsSectionCount,
 };
 
+typedef NS_ENUM(NSInteger, TDRoutingRow) {
+    TDRoutingRowExitNode = 0,
+    TDRoutingRowAdvertiseExit,
+    TDRoutingRowAcceptRoutes,
+    TDRoutingRowShieldsUp,
+    TDRoutingRowSSH,
+    TDRoutingRowHostname,
+    TDRoutingRowCount,
+};
+
 typedef NS_ENUM(NSInteger, TDSwitchTag) {
     TDSwitchTagAdvertiseExit = 1,
     TDSwitchTagShieldsUp = 2,
@@ -110,7 +120,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 
 - (void)onSettingsChanged { self.navigationItem.title = TDLoc(@"tab.settings"); [self.tableView reloadData]; }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshData]; }
-- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; [self startStatsTimer]; [self performPendingExitNodeHighlightIfNeeded]; }
+- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; [self startStatsTimer]; [self performPendingRoutingHighlightIfNeeded]; }
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
@@ -167,17 +177,17 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 }
 
 - (void)scrollToAdvertiseExitNode {
-    self.pendingHighlightRoutingRow = 1;
-    if (self.isViewLoaded && self.view.window) [self performPendingExitNodeHighlightIfNeeded];
+    self.pendingHighlightRoutingRow = TDRoutingRowAdvertiseExit;
+    if (self.isViewLoaded && self.view.window) [self performPendingRoutingHighlightIfNeeded];
 }
 
 - (void)scrollToTailscaleSSH {
-    self.pendingHighlightRoutingRow = 4;
-    if (self.isViewLoaded && self.view.window) [self performPendingExitNodeHighlightIfNeeded];
+    self.pendingHighlightRoutingRow = TDRoutingRowSSH;
+    if (self.isViewLoaded && self.view.window) [self performPendingRoutingHighlightIfNeeded];
 }
 
-- (void)performPendingExitNodeHighlightIfNeeded {
-    if (self.pendingHighlightRoutingRow < 0 || !self.view.window) return;
+- (void)performPendingRoutingHighlightIfNeeded {
+    if (self.pendingHighlightRoutingRow < 0 || !self.view.window || self.refreshInFlight) return;
     NSInteger row = self.pendingHighlightRoutingRow;
     self.pendingHighlightRoutingRow = -1;
     NSIndexPath *ip = [NSIndexPath indexPathForRow:row inSection:TDSettingsSectionRouting];
@@ -257,7 +267,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
         }
         [self.refreshControl endRefreshing];
         [self.tableView reloadData];
-        [self performPendingExitNodeHighlightIfNeeded];
+        [self performPendingRoutingHighlightIfNeeded];
     });
 }
 
@@ -280,7 +290,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case TDSettingsSectionRouting: return 6;
+        case TDSettingsSectionRouting: return TDRoutingRowCount;
         case TDSettingsSectionSubnets: return (NSInteger)[self.prefs subnetRoutesOnly].count + 1;
         case TDSettingsSectionDaemon: return 5;
         case TDSettingsSectionAccounts: return (NSInteger)self.profiles.count + 2;
@@ -309,33 +319,35 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
     BOOL editable = [self canEditPrefs];
 
     if (indexPath.section == TDSettingsSectionRouting) {
-        if (indexPath.row == 0) {
-            UITableViewCell *cell = TDValueCell(TDLoc(@"exitnode.title"), self.activeExitNodeName.length > 0 ? self.activeExitNodeName : TDLoc(@"exitnode.none"), YES, YES);
-            if (self.activeExitNodeName.length > 0) cell.detailTextLabel.textColor = [UIColor systemBlueColor];
-            return cell;
+        switch ((TDRoutingRow)indexPath.row) {
+            case TDRoutingRowExitNode: {
+                UITableViewCell *cell = TDValueCell(TDLoc(@"exitnode.title"), self.activeExitNodeName.length > 0 ? self.activeExitNodeName : TDLoc(@"exitnode.none"), YES, YES);
+                if (self.activeExitNodeName.length > 0) cell.detailTextLabel.textColor = [UIColor systemBlueColor];
+                return cell;
+            }
+            case TDRoutingRowAdvertiseExit:
+                return [self switchCellWithTitle:TDLoc(@"setting.advertise_exit") subtitle:nil
+                                            isOn:self.prefs.isAdvertisingExitNode enabled:editable tag:TDSwitchTagAdvertiseExit];
+            case TDRoutingRowAcceptRoutes:
+                return [self switchCellWithTitle:TDLoc(@"setting.accept_routes") subtitle:nil
+                                            isOn:self.prefs.routeAll enabled:editable tag:TDSwitchTagAcceptRoutes];
+            case TDRoutingRowShieldsUp:
+                return [self switchCellWithTitle:TDLoc(@"setting.shields_up") subtitle:nil
+                                            isOn:self.prefs.shieldsUp enabled:editable tag:TDSwitchTagShieldsUp];
+            case TDRoutingRowSSH: {
+                BOOL noACL = (self.prefs.runSSH && self.sshPolicyWarning);
+                UITableViewCell *cell = [self switchCellWithTitle:TDLoc(@"setting.ssh")
+                                                         subtitle:(noACL ? TDLoc(@"setting.ssh_no_acl_sub") : nil)
+                                                             isOn:self.prefs.runSSH enabled:editable tag:TDSwitchTagRunSSH];
+                if (noACL) cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
+                return cell;
+            }
+            case TDRoutingRowHostname:
+            default: {
+                NSString *shownHost = self.prefs.hostname.length > 0 ? self.prefs.hostname : self.effectiveHostname;
+                return TDValueCell(TDLoc(@"field.hostname"), shownHost.length > 0 ? shownHost : @"—", editable, YES);
+            }
         }
-        if (indexPath.row == 1) {
-            return [self switchCellWithTitle:TDLoc(@"setting.advertise_exit") subtitle:nil
-                                        isOn:self.prefs.isAdvertisingExitNode enabled:editable tag:TDSwitchTagAdvertiseExit];
-        }
-        if (indexPath.row == 2) {
-            return [self switchCellWithTitle:TDLoc(@"setting.accept_routes") subtitle:nil
-                                        isOn:self.prefs.routeAll enabled:editable tag:TDSwitchTagAcceptRoutes];
-        }
-        if (indexPath.row == 3) {
-            return [self switchCellWithTitle:TDLoc(@"setting.shields_up") subtitle:nil
-                                        isOn:self.prefs.shieldsUp enabled:editable tag:TDSwitchTagShieldsUp];
-        }
-        if (indexPath.row == 4) {
-            BOOL noACL = (self.prefs.runSSH && self.sshPolicyWarning);
-            UITableViewCell *cell = [self switchCellWithTitle:TDLoc(@"setting.ssh")
-                                                     subtitle:(noACL ? TDLoc(@"setting.ssh_no_acl_sub") : nil)
-                                                         isOn:self.prefs.runSSH enabled:editable tag:TDSwitchTagRunSSH];
-            if (noACL) cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
-            return cell;
-        }
-        NSString *shownHost = self.prefs.hostname.length > 0 ? self.prefs.hostname : self.effectiveHostname;
-        return TDValueCell(TDLoc(@"field.hostname"), shownHost.length > 0 ? shownHost : @"—", editable, YES);
     }
 
     if (indexPath.section == TDSettingsSectionSubnets) {
@@ -471,17 +483,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
     if (sender.tag == TDSwitchTagAdvertiseExit) [TDUI presentInfoTitle:TDLoc(@"setting.advertise_exit") message:TDLoc(@"setting.advertise_exit_info") from:self];
     else if (sender.tag == TDSwitchTagAcceptRoutes) [TDUI presentInfoTitle:TDLoc(@"setting.accept_routes") message:TDLoc(@"setting.accept_routes_info") from:self];
     else if (sender.tag == TDSwitchTagShieldsUp) [TDUI presentInfoTitle:TDLoc(@"setting.shields_up") message:TDLoc(@"setting.shields_up_info") from:self];
-    else if (sender.tag == TDSwitchTagRunSSH) {
-        __weak typeof(self) weakSelf = self;
-        UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"setting.ssh")
-                                                                    message:TDLoc(@"setting.ssh_info")
-                                                             preferredStyle:UIAlertControllerStyleAlert];
-        [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.admin_console") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            [[UIApplication sharedApplication] openURL:[TDUI adminConsoleURLForControlURL:weakSelf.prefs.controlURL path:@"/admin/acls"] options:@{} completionHandler:nil];
-        }]];
-        [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.ok") style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:ac animated:YES completion:nil];
-    }
+    else if (sender.tag == TDSwitchTagRunSSH) [TDSettingsDialogs presentSSHInfoFrom:self controlURL:self.prefs.controlURL];
 }
 
 - (void)onRoutingSwitchChanged:(UISwitch *)sw {
@@ -495,16 +497,11 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
             return;
         }
         __weak typeof(self) weakSelf = self;
-        UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"setting.ssh_confirm_title")
-                                                                    message:TDLoc(@"setting.ssh_confirm_msg")
-                                                             preferredStyle:UIAlertControllerStyleAlert];
-        [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:^(UIAlertAction *a) {
-            [weakSelf.tableView reloadData];
-        }]];
-        [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.enable") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [TDSettingsDialogs presentSSHEnableConfirmFrom:self onEnable:^{
             [weakSelf patchPrefs:@{@"RunSSH": @YES, @"RunSSHSet": @YES}];
-        }]];
-        [self presentViewController:ac animated:YES completion:nil];
+        } onCancel:^{
+            [weakSelf.tableView reloadData];
+        }];
     }
 }
 
@@ -515,15 +512,35 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 }
 
 - (void)patchPrefs:(NSDictionary *)patch {
-    if (self.prefsPatchInFlight) return;
+    if (self.prefsPatchInFlight) { [self.tableView reloadData]; return; }
     self.prefsPatchInFlight = YES;
+    BOOL patchedSSH = [patch[@"RunSSHSet"] boolValue];
     __weak typeof(self) weakSelf = self;
     [[TDLocalAPIClient shared] patchPrefs:patch completion:^(TDPrefs *prefs, NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         self.prefsPatchInFlight = NO;
-        if (error) [TDUI presentError:error.localizedDescription from:self];
-        else if (prefs) { self.prefs = prefs; [TDUI showToast:TDLoc(@"toast.saved") inView:self.navigationController.view]; }
+        if (error) {
+            [TDUI presentError:error.localizedDescription from:self];
+        } else if (prefs) {
+            self.prefs = prefs;
+            [TDUI showToast:TDLoc(@"toast.saved") inView:self.navigationController.view];
+            if (patchedSSH) {
+                if (!prefs.runSSH) {
+                    self.sshPolicyWarning = NO;
+                } else {
+                    [[TDLocalAPIClient shared] fetchStatus:^(TDStatus *st, NSError *sErr) {
+                        __strong typeof(weakSelf) s2 = weakSelf;
+                        if (!s2 || sErr || !st) return;
+                        BOOL warn = [st hasSSHPolicyWarning];
+                        if (warn != s2.sshPolicyWarning) {
+                            s2.sshPolicyWarning = warn;
+                            [s2.tableView reloadData];
+                        }
+                    }];
+                }
+            }
+        }
         [self.tableView reloadData];
     }];
 }
@@ -533,8 +550,9 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
     __weak typeof(self) weakSelf = self;
 
     if (indexPath.section == TDSettingsSectionRouting) {
-        if (indexPath.row == 0) [self.navigationController pushViewController:[TDExitNodeViewController new] animated:YES];
-        else if (indexPath.row == 5 && [self canEditPrefs]) {
+        if (indexPath.row == TDRoutingRowExitNode) {
+            [self.navigationController pushViewController:[TDExitNodeViewController new] animated:YES];
+        } else if (indexPath.row == TDRoutingRowHostname && [self canEditPrefs]) {
             [TDSettingsDialogs presentHostnameEditorFrom:self currentHostname:self.prefs.hostname effectiveHostname:self.effectiveHostname onSave:^(NSString *hostname) {
                 [weakSelf patchPrefs:@{@"Hostname": hostname, @"HostnameSet": @YES}];
             }];
@@ -546,14 +564,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
         if (indexPath.row < (NSInteger)subnets.count) {
             NSString *cidr = subnets[indexPath.row];
             if (self.hasStatus && ![self.approvedSubnetRoutes containsObject:cidr]) {
-                UIAlertController *ac = [UIAlertController alertControllerWithTitle:cidr
-                                                                            message:TDLoc(@"subnet.pending_msg")
-                                                                     preferredStyle:UIAlertControllerStyleAlert];
-                [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.admin_console") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-                    [[UIApplication sharedApplication] openURL:[TDUI adminConsoleURLForControlURL:weakSelf.prefs.controlURL path:@"/admin/machines"] options:@{} completionHandler:nil];
-                }]];
-                [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
-                [self presentViewController:ac animated:YES completion:nil];
+                [TDSettingsDialogs presentPendingSubnetInfoFrom:self cidr:cidr controlURL:self.prefs.controlURL];
             }
             return;
         }

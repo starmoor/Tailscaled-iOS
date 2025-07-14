@@ -274,6 +274,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == TDSettingsSectionRouting) return TDLoc(@"setting.dns_disabled_footer");
+    if (section == TDSettingsSectionSubnets) return TDLoc(@"setting.subnets_footer");
     return nil;
 }
 

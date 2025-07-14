@@ -9,7 +9,7 @@
       "views": [
         {
           "class": "DepictionMarkdownView",
-          "markdown": "**TailDesk（tailscaled for iOS）**\n\niOS 后台 Tailscale 服务与控制 App，与 VPN 可同时打开。\n\n基于官方 Tailscale（`v1.106.5`）打少量 iOS 补丁构建，切换 Wi-Fi / 蜂窝网络时自动维护组网路由。"
+          "markdown": "**TailDesk**\n\niOS 后台 Tailscale 服务与控制 App，与 VPN 可同时打开。\n\n基于官方 Tailscale 打少量 iOS 补丁构建，切换 Wi-Fi / 蜂窝网络时自动维护组网路由。"
         },
         {
           "class": "DepictionSeparatorView"

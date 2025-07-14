@@ -9,7 +9,7 @@
       "views": [
         {
           "class": "DepictionMarkdownView",
-          "markdown": "**TailDesk**\n\nBackground Tailscale daemon and control app for iOS that runs alongside other VPN apps.\n\nBuilt from upstream Tailscale (`v1.106.5`) with a small iOS patch series and automatic route restoration across network changes."
+          "markdown": "**TailDesk**\n\nBackground Tailscale daemon and control app for iOS that runs alongside other VPN apps.\n\nBuilt from upstream Tailscale with a small iOS patch series and automatic route restoration across network changes."
         },
         {
           "class": "DepictionSeparatorView"

@@ -421,8 +421,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.navigationController.navigationBar.prefersLargeTitles = YES;
-    self.title = TDLoc(@"tab.devices");
+    self.navigationItem.title = TDLoc(@"tab.devices");
     self.allPeers = @[];
     self.filteredPeers = @[];
 
@@ -458,7 +457,7 @@
 }
 
 - (void)onSettingsChanged {
-    self.title = TDLoc(@"tab.devices");
+    self.navigationItem.title = TDLoc(@"tab.devices");
     self.searchController.searchBar.placeholder = TDLoc(@"search.placeholder");
     [self.tableView reloadData];
 }

@@ -13,13 +13,24 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
     TDOverviewSectionActions,
 };
 
+typedef NS_ENUM(NSInteger, TDPendingAction) {
+    TDPendingNone = 0,
+    TDPendingConnecting,
+    TDPendingDisconnecting,
+    TDPendingStartingDaemon,
+    TDPendingRestartingDaemon,
+    TDPendingStoppingDaemon,
+};
+
 @interface TDOverviewViewController ()
 @property (nonatomic, strong, nullable) TDStatus *status;
 @property (nonatomic, strong, nullable) TDPrefs *prefs;
 @property (nonatomic, assign) BOOL daemonReachable;
-@property (nonatomic, assign) BOOL busy;
+@property (nonatomic, assign) TDPendingAction pendingAction;
+@property (nonatomic, assign) NSInteger transitionTicks;
 @property (nonatomic, assign) NSInteger waitingFilesCount;
 @property (nonatomic, strong, nullable) NSTimer *pollTimer;
+@property (nonatomic, strong, nullable) NSTimer *transitionTimer;
 @end
 
 @implementation TDOverviewViewController
@@ -30,8 +41,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.navigationController.navigationBar.prefersLargeTitles = YES;
-    self.title = @"TailDesk";
+    self.navigationItem.title = @"TailDesk";
 
     UIRefreshControl *rc = [UIRefreshControl new];
     [rc addTarget:self action:@selector(refreshNow) forControlEvents:UIControlEventValueChanged];
@@ -54,6 +64,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [self stopPolling];
+    [self stopTransitionPolling];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -65,6 +76,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     [self stopPolling];
+    [self stopTransitionPolling];
 }
 
 - (void)onSettingsChanged {
@@ -75,13 +87,87 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
     [self stopPolling];
     __weak typeof(self) weakSelf = self;
     self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer * _Nonnull t) {
-        [weakSelf refreshSilently];
+        if (weakSelf.pendingAction == TDPendingNone) {
+            [weakSelf refreshSilently];
+        }
     }];
 }
 
 - (void)stopPolling {
     [self.pollTimer invalidate];
     self.pollTimer = nil;
+}
+
+- (void)stopTransitionPolling {
+    [self.transitionTimer invalidate];
+    self.transitionTimer = nil;
+}
+
+- (void)beginTransition:(TDPendingAction)action {
+    self.pendingAction = action;
+    self.transitionTicks = 0;
+    [self stopTransitionPolling];
+    [self.tableView reloadData];
+
+    __weak typeof(self) weakSelf = self;
+    self.transitionTimer = [NSTimer scheduledTimerWithTimeInterval:0.45 repeats:YES block:^(NSTimer * _Nonnull t) {
+        [weakSelf pollTransitionStep];
+    }];
+}
+
+- (void)endTransition {
+    self.pendingAction = TDPendingNone;
+    self.transitionTicks = 0;
+    [self stopTransitionPolling];
+    [self refreshNow];
+}
+
+- (void)pollTransitionStep {
+    self.transitionTicks++;
+    if (self.transitionTicks > 26) {
+        [self endTransition];
+        return;
+    }
+    /* For restart, wait ~0.9s before trusting a live socket so we don't match the dying instance */
+    if (self.pendingAction == TDPendingRestartingDaemon && self.transitionTicks < 2) {
+        return;
+    }
+    TDPendingAction expected = self.pendingAction;
+    __weak typeof(self) weakSelf = self;
+    [[TDLocalAPIClient shared] fetchStatus:^(TDStatus *status, NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || self.pendingAction != expected) return;
+
+        BOOL reachable = (!error && status != nil);
+        NSString *state = status.backendState ?: @"";
+        BOOL done = NO;
+        switch (expected) {
+            case TDPendingConnecting:
+                done = reachable && ([state isEqualToString:@"Running"] ||
+                                     [state isEqualToString:@"NeedsLogin"] ||
+                                     [state isEqualToString:@"NeedsMachineAuth"]);
+                break;
+            case TDPendingDisconnecting:
+                done = reachable && [state isEqualToString:@"Stopped"];
+                break;
+            case TDPendingStartingDaemon:
+            case TDPendingRestartingDaemon:
+                done = reachable && state.length > 0 && ![state isEqualToString:@"Starting"];
+                break;
+            case TDPendingStoppingDaemon:
+                done = !reachable;
+                break;
+            default:
+                done = YES;
+                break;
+        }
+        if (done) {
+            self.daemonReachable = reachable;
+            self.status = reachable ? status : nil;
+            if (!reachable) self.prefs = nil;
+            [self endTransition];
+        }
+    }];
 }
 
 - (void)refreshNow {
@@ -144,6 +230,14 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 }
 
 - (NSString *)stateDisplayText {
+    switch (self.pendingAction) {
+        case TDPendingConnecting: return TDLoc(@"state.connecting");
+        case TDPendingDisconnecting: return TDLoc(@"state.disconnecting");
+        case TDPendingStartingDaemon: return TDLoc(@"state.starting_daemon");
+        case TDPendingRestartingDaemon: return TDLoc(@"state.restarting_daemon");
+        case TDPendingStoppingDaemon: return TDLoc(@"state.stopping_daemon");
+        case TDPendingNone: break;
+    }
     if (!self.daemonReachable) return TDLoc(@"state.daemon_off");
     NSString *s = self.status.backendState;
     if ([s isEqualToString:@"Running"]) return TDLoc(@"state.running");
@@ -155,6 +249,7 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 }
 
 - (UIColor *)stateColor {
+    if (self.pendingAction != TDPendingNone) return [UIColor systemOrangeColor];
     if (!self.daemonReachable) return [UIColor systemGrayColor];
     NSString *s = self.status.backendState;
     if ([s isEqualToString:@"Running"]) return [UIColor systemGreenColor];
@@ -204,10 +299,13 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
     subLbl.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIView *rightCtrl = nil;
-    if (self.daemonReachable && ([self.status.backendState isEqualToString:@"Running"] || [self.status.backendState isEqualToString:@"Stopped"])) {
+    if (self.pendingAction != TDPendingNone || [self.status.backendState isEqualToString:@"Starting"]) {
+        UIActivityIndicatorView *sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+        [sp startAnimating];
+        rightCtrl = sp;
+    } else if (self.daemonReachable && ([self.status.backendState isEqualToString:@"Running"] || [self.status.backendState isEqualToString:@"Stopped"])) {
         UISwitch *sw = [UISwitch new];
         sw.on = [self.status.backendState isEqualToString:@"Running"];
-        sw.enabled = !self.busy;
         [sw addTarget:self action:@selector(onToggleConnect:) forControlEvents:UIControlEventValueChanged];
         rightCtrl = sw;
     } else if (!self.daemonReachable) {
@@ -458,10 +556,13 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 
     /* Quick Actions */
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    BOOL busyNow = (self.pendingAction != TDPendingNone);
     if (!self.daemonReachable) {
         cell.textLabel.text = TDLoc(@"action.start_daemon");
-        cell.textLabel.textColor = [UIColor systemBlueColor];
+        cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
         cell.imageView.image = [UIImage systemImageNamed:@"play.circle"];
+        cell.imageView.tintColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
+        cell.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
     } else if (indexPath.row == 0) {
         cell.textLabel.text = TDLoc(@"taildrop.title");
         cell.imageView.image = [UIImage systemImageNamed:@"tray.and.arrow.down"];
@@ -482,15 +583,20 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
         }
     } else if (indexPath.row == 1) {
         cell.textLabel.text = TDLoc(@"action.route_check");
-        cell.textLabel.textColor = [UIColor systemBlueColor];
+        cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
         cell.imageView.image = [UIImage systemImageNamed:@"arrow.triangle.branch"];
+        cell.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
     } else if (indexPath.row == 2) {
         cell.textLabel.text = TDLoc(@"action.restart_daemon");
+        cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor labelColor];
         cell.imageView.image = [UIImage systemImageNamed:@"arrow.clockwise"];
+        cell.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
     } else {
         cell.textLabel.text = TDLoc(@"action.stop_daemon");
-        cell.textLabel.textColor = [UIColor systemRedColor];
+        cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemRedColor];
         cell.imageView.image = [UIImage systemImageNamed:@"stop.circle"];
+        cell.imageView.tintColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemRedColor];
+        cell.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
     }
     return cell;
 }
@@ -509,17 +615,13 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 }
 
 - (void)onToggleConnect:(UISwitch *)sender {
+    if (self.pendingAction != TDPendingNone) return;
     BOOL target = sender.isOn;
-    self.busy = YES;
+    [self beginTransition:(target ? TDPendingConnecting : TDPendingDisconnecting)];
     [[TDLocalAPIClient shared] setWantRunning:target completion:^(NSError *error) {
-        self.busy = NO;
         if (error) {
-            sender.on = !target;
+            [self endTransition];
             [TDUI presentError:error.localizedDescription from:self];
-        } else {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [self refreshNow];
-            });
         }
     }];
 }
@@ -562,11 +664,14 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
     }
 
     if (s == TDOverviewSectionActions) {
-        if (!self.daemonReachable) {
-            [self runDaemonAction:@"start"];
-        } else if (indexPath.row == 0) {
+        if (self.daemonReachable && indexPath.row == 0) {
             TDTaildropViewController *inbox = [TDTaildropViewController new];
             [self.navigationController pushViewController:inbox animated:YES];
+            return;
+        }
+        if (self.pendingAction != TDPendingNone) return;
+        if (!self.daemonReachable) {
+            [self runDaemonAction:@"start"];
         } else if (indexPath.row == 1) {
             [[TDHelperClient shared] routeCheck:^(BOOL ok, NSString *output) {
                 if (ok) {
@@ -614,13 +719,17 @@ typedef NS_ENUM(NSInteger, TDOverviewSection) {
 }
 
 - (void)runDaemonAction:(NSString *)action {
+    if (self.pendingAction != TDPendingNone) return;
+    TDPendingAction pending = TDPendingRestartingDaemon;
+    if ([action isEqualToString:@"start"]) pending = TDPendingStartingDaemon;
+    else if ([action isEqualToString:@"stop"]) pending = TDPendingStoppingDaemon;
+
+    [self beginTransition:pending];
     [[TDHelperClient shared] daemonAction:action completion:^(BOOL ok, NSString *err) {
         if (!ok && err.length > 0) {
+            [self endTransition];
             [TDUI presentError:err from:self];
         }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [self refreshNow];
-        });
     }];
 }
 

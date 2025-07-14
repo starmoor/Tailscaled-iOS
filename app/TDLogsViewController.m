@@ -25,7 +25,7 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor systemBackgroundColor];
-    self.title = TDLoc(@"tab.logs");
+    self.navigationItem.title = TDLoc(@"tab.logs");
     self.wrapLines = YES;
     self.filterErrorsOnly = NO;
     self.rawLogText = @"";
@@ -137,7 +137,7 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 }
 
 - (void)onSettingsChanged {
-    self.title = TDLoc(@"tab.logs");
+    self.navigationItem.title = TDLoc(@"tab.logs");
     [self.segment setTitle:TDLoc(@"log.daemon") forSegmentAtIndex:0];
     [self.segment setTitle:TDLoc(@"log.guard") forSegmentAtIndex:1];
     self.moreBtn.menu = [self buildActionMenu];

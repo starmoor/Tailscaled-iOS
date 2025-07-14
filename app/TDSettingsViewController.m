@@ -1,4 +1,5 @@
 #import "TDSettingsViewController.h"
+#import "TDCIDRInputViewController.h"
 #import "TDHelperClient.h"
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
@@ -24,8 +25,10 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 @property (nonatomic, copy) NSArray<TDProfile *> *profiles;
 @property (nonatomic, copy, nullable) NSString *currentProfileID;
 @property (nonatomic, assign) BOOL daemonRunning;
+@property (nonatomic, assign) BOOL daemonBusy;
 @property (nonatomic, assign) NSInteger configuredPort;
 @property (nonatomic, copy) NSString *tailscaleVersion;
+@property (nonatomic, copy) NSString *effectiveHostname;
 @property (nonatomic, assign) BOOL checkingUpdate;
 @end
 
@@ -37,10 +40,10 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.navigationController.navigationBar.prefersLargeTitles = YES;
-    self.title = TDLoc(@"tab.settings");
+    self.navigationItem.title = TDLoc(@"tab.settings");
     self.profiles = @[];
     self.tailscaleVersion = TDBundledTailscaleVersion;
+    self.effectiveHostname = @"";
 
     UIRefreshControl *rc = [UIRefreshControl new];
     [rc addTarget:self action:@selector(refreshData) forControlEvents:UIControlEventValueChanged];
@@ -57,7 +60,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 }
 
 - (void)onSettingsChanged {
-    self.title = TDLoc(@"tab.settings");
+    self.navigationItem.title = TDLoc(@"tab.settings");
     [self.tableView reloadData];
 }
 
@@ -79,6 +82,11 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     [[TDLocalAPIClient shared] fetchStatus:^(TDStatus *status, NSError *error) {
         if (status.version.length > 0) {
             self.tailscaleVersion = [status.version componentsSeparatedByString:@"-"].firstObject;
+        }
+        if (status.selfPeer.hostName.length > 0) {
+            self.effectiveHostname = status.selfPeer.hostName;
+        } else if (status.selfPeer.displayName.length > 0) {
+            self.effectiveHostname = status.selfPeer.displayName;
         }
         dispatch_group_leave(grp);
     }];
@@ -157,7 +165,8 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
         }
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
         cell.textLabel.text = TDLoc(@"field.hostname");
-        cell.detailTextLabel.text = self.prefs.hostname.length > 0 ? self.prefs.hostname : @"—";
+        NSString *shownHost = self.prefs.hostname.length > 0 ? self.prefs.hostname : self.effectiveHostname;
+        cell.detailTextLabel.text = shownHost.length > 0 ? shownHost : @"—";
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return cell;
     }
@@ -201,8 +210,14 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.text = TDLoc(@"field.daemon_status");
-            cell.accessoryView = [TDUI statusDotViewWithText:self.daemonRunning ? TDLoc(@"state.daemon_on") : TDLoc(@"state.daemon_off")
-                                                       color:self.daemonRunning ? [UIColor systemGreenColor] : [UIColor systemGrayColor]];
+            if (self.daemonBusy) {
+                UIActivityIndicatorView *sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+                [sp startAnimating];
+                cell.accessoryView = sp;
+            } else {
+                cell.accessoryView = [TDUI statusDotViewWithText:self.daemonRunning ? TDLoc(@"state.daemon_on") : TDLoc(@"state.daemon_off")
+                                                           color:self.daemonRunning ? [UIColor systemGreenColor] : [UIColor systemGrayColor]];
+            }
             return cell;
         }
         if (indexPath.row == 1) {
@@ -217,12 +232,14 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
         if (indexPath.row == 2) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = self.daemonRunning ? TDLoc(@"action.restart_daemon") : TDLoc(@"action.start_daemon");
-            cell.textLabel.textColor = [UIColor systemBlueColor];
+            cell.textLabel.textColor = self.daemonBusy ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
+            cell.selectionStyle = self.daemonBusy ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
             return cell;
         }
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.textLabel.text = TDLoc(@"action.stop_daemon");
-        cell.textLabel.textColor = [UIColor systemRedColor];
+        cell.textLabel.textColor = self.daemonBusy ? [UIColor tertiaryLabelColor] : [UIColor systemRedColor];
+        cell.selectionStyle = self.daemonBusy ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
         return cell;
     }
 
@@ -397,8 +414,8 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     }
     if (indexPath.section == TDSettingsSectionDaemon) {
         if (indexPath.row == 1) [self promptEditPort];
-        else if (indexPath.row == 2) [self runDaemonAction:self.daemonRunning ? @"restart" : @"start"];
-        else if (indexPath.row == 3) [self confirmStopDaemon];
+        else if (!self.daemonBusy && indexPath.row == 2) [self runDaemonAction:self.daemonRunning ? @"restart" : @"start"];
+        else if (!self.daemonBusy && indexPath.row == 3) [self confirmStopDaemon];
         return;
     }
     if (indexPath.section == TDSettingsSectionAccounts) {
@@ -485,9 +502,13 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 }
 
 - (void)promptEditHostname {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"field.hostname") message:nil preferredStyle:UIAlertControllerStyleAlert];
+    NSString *msg = self.effectiveHostname.length > 0
+        ? [NSString stringWithFormat:TDLoc(@"hostname.default_hint"), self.effectiveHostname]
+        : nil;
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"field.hostname") message:msg preferredStyle:UIAlertControllerStyleAlert];
     [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
         tf.text = self.prefs.hostname;
+        tf.placeholder = self.effectiveHostname;
         tf.clearButtonMode = UITextFieldViewModeWhileEditing;
     }];
     [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
@@ -499,24 +520,20 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 }
 
 - (void)promptAddSubnet {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"setting.add_subnet") message:nil preferredStyle:UIAlertControllerStyleAlert];
-    [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.placeholder = @"192.168.1.0/24";
-        tf.keyboardType = UIKeyboardTypeASCIICapable;
-        tf.autocorrectionType = UITextAutocorrectionTypeNo;
-    }];
-    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
-    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.add") style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        NSString *cidr = [ac.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
-        if (![TDFormatters isValidCIDR:cidr]) {
-            [TDUI presentError:TDLoc(@"alert.invalid_cidr") from:self];
-            return;
-        }
-        NSMutableArray<NSString *> *subnets = [[self.prefs subnetRoutesOnly] mutableCopy] ?: [NSMutableArray array];
+    TDCIDRInputViewController *vc = [TDCIDRInputViewController new];
+    __weak typeof(self) weakSelf = self;
+    vc.onAddCIDR = ^(NSString *cidr) {
+        NSMutableArray<NSString *> *subnets = [[weakSelf.prefs subnetRoutesOnly] mutableCopy] ?: [NSMutableArray array];
         if (![subnets containsObject:cidr]) [subnets addObject:cidr];
-        [self updateAdvertiseRoutesWithExitNode:self.prefs.isAdvertisingExitNode subnets:subnets];
-    }]];
-    [self presentViewController:ac animated:YES completion:nil];
+        [weakSelf updateAdvertiseRoutesWithExitNode:weakSelf.prefs.isAdvertisingExitNode subnets:subnets];
+    };
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    UISheetPresentationController *sheet = nav.sheetPresentationController;
+    if (sheet) {
+        sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent];
+        sheet.prefersGrabberVisible = YES;
+    }
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)promptEditPort {
@@ -524,16 +541,21 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
                                                                 message:TDLoc(@"setting.port_info")
                                                          preferredStyle:UIAlertControllerStyleAlert];
     [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-        tf.text = [NSString stringWithFormat:@"%ld", (long)self.configuredPort];
+        tf.text = self.configuredPort > 0 ? [NSString stringWithFormat:@"%ld", (long)self.configuredPort] : @"";
+        tf.placeholder = @"0 / 1024-65535";
         tf.keyboardType = UIKeyboardTypeNumberPad;
+        tf.clearButtonMode = UITextFieldViewModeWhileEditing;
     }];
     [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
     [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.save") style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        NSString *str = [ac.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        NSInteger port = [str integerValue];
-        if (str.length == 0 || (port != 0 && (port < 1024 || port > 65535))) {
-            [TDUI presentError:TDLoc(@"alert.invalid_port") from:self];
-            return;
+        NSString *str = [ac.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
+        NSInteger port = 0;
+        if (str.length > 0) {
+            NSScanner *sc = [NSScanner scannerWithString:str];
+            if (![sc scanInteger:&port] || !sc.isAtEnd || (port != 0 && (port < 1024 || port > 65535))) {
+                [TDUI presentError:TDLoc(@"alert.invalid_port") from:self];
+                return;
+            }
         }
         [[TDHelperClient shared] setPort:port completion:^(BOOL ok, NSString *err) {
             if (!ok) {
@@ -581,9 +603,18 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 }
 
 - (void)runDaemonAction:(NSString *)action {
+    if (self.daemonBusy) return;
+    self.daemonBusy = YES;
+    [self.tableView reloadData];
     [[TDHelperClient shared] daemonAction:action completion:^(BOOL ok, NSString *err) {
-        if (!ok && err.length > 0) [TDUI presentError:err from:self];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!ok && err.length > 0) {
+            self.daemonBusy = NO;
+            [self.tableView reloadData];
+            [TDUI presentError:err from:self];
+            return;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            self.daemonBusy = NO;
             [self refreshData];
         });
     }];

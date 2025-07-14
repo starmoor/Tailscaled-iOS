@@ -4,19 +4,12 @@
 
 iOS 后台 Tailscale 服务与控制 App（TailDesk）。基于官方 [tailscale/tailscale](https://github.com/tailscale/tailscale) `v1.106.5` 打少量 iOS 补丁构建，切换 Wi-Fi 与蜂窝网络时自动维护组网路由。
 
-## 相比官方 App 与 Shadowrocket 有什么变化？
-
-**相比非越狱官方 Tailscale App**
+## 相比官方 App 有什么变化？
 
 - **不占系统 VPN 槽位**：iOS 同一时间只能开一个 VPN，官方 App 无法和 Shadowrocket、Surge、Stash 等代理软件同时运行。作为后台服务直接创建独立虚拟网卡，代理和组网可以长期并存。
 - **没有 50MB 内存上限**：官方 App 运行在系统 VPN 扩展沙盒中，高码率串流或长时间后台容易被系统查杀断连。独立守护进程常驻后台且开机自启，大流量访问 NAS 或传文件更稳定。
 - **补齐共享能力**：官方 iOS 客户端无法把手机本身作为 Exit Node 或子网路由器对外共享，后台服务支持完整的双向角色。
 - **内置 Tailscale SSH 兜底**：官方 iOS 客户端不支持作为 SSH 服务端。这里内置 Tailscale SSH，按需开启后可在 OpenSSH 异常时作为备用远程通道。
-
-**相比 Shadowrocket 内置 Tailscale**
-
-- **完整官方客户端与双向组网**：代理软件内置实现通常只提供单向出站代理，这里运行完整的官方 `tailscaled`，支持其他设备反向访问本机与 NAT 直连打洞，并保留下方全部原生功能。
-- **独立于代理软件运行**：重启、切换或关闭代理 App 都不会让组网断开。
 
 ## 没用过 Tailscale？
 
@@ -60,19 +53,12 @@ Tailscale 可以把你的手机、家里电脑、NAS、服务器连成同一个�
 
 Background Tailscale daemon and control app (TailDesk) for iOS. Built from upstream [tailscale/tailscale](https://github.com/tailscale/tailscale) `v1.106.5` with a small iOS patch series and automatic route restoration across network changes.
 
-## What Changes Compared to the Official App & Shadowrocket?
-
-**Compared to the stock iOS Tailscale app**
+## What Changes Compared to the Official App?
 
 - **No VPN slot conflict**: Stock iOS allows only one active VPN at a time, so the official app cannot run alongside Shadowrocket, Surge, or Stash. Running as a background daemon with its own virtual interface lets your proxy VPN and Tailscale coexist.
 - **No 50MB memory ceiling**: The official app runs inside a sandboxed VPN extension that iOS kills under heavy throughput or long background uptime. A standalone daemon stays resident across reboots and handles high-bitrate NAS streaming or large transfers reliably.
 - **Full node capabilities**: Unlike the stock iOS app, this daemon can advertise the device itself as an Exit Node or subnet router.
 - **Built-in Tailscale SSH fallback**: The stock iOS app cannot act as an SSH server. Tailscale SSH is built in and can be enabled on demand as a fallback remote shell if OpenSSH goes down.
-
-**Compared to Shadowrocket's built-in Tailscale**
-
-- **Full upstream daemon and two-way mesh**: Proxy apps typically offer outbound-only access to peers. Running upstream `tailscaled` enables inbound access from other peers, direct NAT traversal, and the full native feature set below.
-- **Independent lifecycle**: Stopping, restarting, or switching your proxy app never drops your Tailscale connection.
 
 ## New to Tailscale?
 

@@ -18,6 +18,14 @@ Tailscale 可以把你的手机、家里电脑、NAS、服务器连成同一个�
 - Exit Node（共享本机或作为客户端使用）、子网路由（接收与广播）
 - Taildrop 文件与文本互传
 
+## iOS 补丁
+
+基于官方源码仅应用 3 个补丁：
+
+- **BSD 路由适配**（`0001-ios-bsd-router.patch`）：支持 iOS `utun` 路由管理与 `route delete` 命令；将 `/0` 默认路由拆为两条 `/1` 路由，避免覆盖系统默认网关。
+- **跳过系统 DNS 修改**（`0002-ios-noop-dns.patch`）：在 iOS 上启用 noop DNS 管理器，不修改系统 DNS。
+- **守护进程与 Exit Node 兼容**（`0003-ios-daemon-exitnode-compat.patch`）：将 `ios` 纳入 `utun` 命名、netstack 子网处理、接口识别与 Unix socket 对端凭据校验，并改用 Go `net` 包处理 Exit Node DNS 转发。
+
 ## 环境要求与说明
 
 - 需要越狱 iOS 15+，提供 `roothide`（`iphoneos-arm64e`）与 `rootless`（`iphoneos-arm64`）两种包。
@@ -49,6 +57,14 @@ Tailscale connects your phone, home computer, NAS, and servers into a single pri
 - Device list, live Ping, and on-device `netcheck`
 - Exit Node (advertise and use) and subnet routes (accept and advertise)
 - Taildrop file and text snippet transfers
+
+## iOS Patches
+
+Only 3 small patches are applied on top of upstream:
+
+- **BSD router support** (`0001-ios-bsd-router.patch`): Enables iOS `utun` route management with `route delete` and splits `/0` default routes into two `/1` routes to avoid colliding with the OS default gateway.
+- **No-op DNS manager** (`0002-ios-noop-dns.patch`): Uses the no-op DNS manager on iOS so system DNS is left untouched.
+- **Daemon & Exit Node compatibility** (`0003-ios-daemon-exitnode-compat.patch`): Adds `ios` to `utun` naming, netstack subnet handling, interface detection, and Unix socket peer-credential checks, and routes Exit Node DNS queries through Go's `net` package.
 
 ## Requirements & Notes
 

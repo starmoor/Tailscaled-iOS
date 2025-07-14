@@ -72,6 +72,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 @property (nonatomic, copy, nullable) NSString *activeExitNodeName;
 @property (nonatomic, copy) NSSet<NSString *> *approvedSubnetRoutes;
 @property (nonatomic, assign) BOOL hasStatus;
+@property (nonatomic, assign) BOOL sshPolicyWarning;
 @end
 
 @implementation TDSettingsViewController
@@ -230,7 +231,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 
         if (!self.daemonRunning) {
             self.prefs = nil; self.profiles = @[]; self.currentProfileID = nil; self.activeExitNodeName = nil;
-            self.approvedSubnetRoutes = [NSSet set]; self.hasStatus = NO;
+            self.approvedSubnetRoutes = [NSSet set]; self.hasStatus = NO; self.sshPolicyWarning = NO;
         } else {
             if (!prefsErr && fetchedPrefs) self.prefs = fetchedPrefs;
             if (!profilesErr) { self.profiles = fetchedProfiles ?: @[]; self.currentProfileID = fetchedCurrentID; }
@@ -244,6 +245,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
                 if (fetchedStatus.selfPeer.allowedIPs) [approved addObjectsFromArray:fetchedStatus.selfPeer.allowedIPs];
                 self.approvedSubnetRoutes = approved;
                 self.hasStatus = (fetchedStatus.selfPeer != nil);
+                self.sshPolicyWarning = [fetchedStatus hasSSHPolicyWarning];
             }
         }
         [self.refreshControl endRefreshing];
@@ -314,8 +316,12 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
                                         isOn:self.prefs.shieldsUp enabled:editable tag:TDSwitchTagShieldsUp];
         }
         if (indexPath.row == 4) {
-            return [self switchCellWithTitle:TDLoc(@"setting.ssh") subtitle:TDLoc(@"setting.ssh_sub")
-                                        isOn:self.prefs.runSSH enabled:editable tag:TDSwitchTagRunSSH];
+            BOOL noACL = (self.prefs.runSSH && self.sshPolicyWarning);
+            UITableViewCell *cell = [self switchCellWithTitle:TDLoc(@"setting.ssh")
+                                                     subtitle:TDLoc(noACL ? @"setting.ssh_no_acl_sub" : @"setting.ssh_sub")
+                                                         isOn:self.prefs.runSSH enabled:editable tag:TDSwitchTagRunSSH];
+            if (noACL) cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
+            return cell;
         }
         NSString *shownHost = self.prefs.hostname.length > 0 ? self.prefs.hostname : self.effectiveHostname;
         return TDValueCell(TDLoc(@"field.hostname"), shownHost.length > 0 ? shownHost : @"—", editable, YES);

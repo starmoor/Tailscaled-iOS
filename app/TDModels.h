@@ -44,6 +44,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *activeExitNodeName;
 @property (nonatomic, copy, nullable) NSString *activeExitNodeID;
 
+- (BOOL)hasSSHPolicyWarning;
 + (instancetype)statusFromDict:(NSDictionary *)dict;
 @end
 

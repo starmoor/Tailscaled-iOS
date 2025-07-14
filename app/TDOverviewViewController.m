@@ -351,13 +351,24 @@ static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSStri
     if (s == TDOverviewSectionThisDevice) {
         if (indexPath.row == 4) {
             UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"DeviceSSHCell"]
-                ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"DeviceSSHCell"];
+                ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"DeviceSSHCell"];
             cell.textLabel.text = TDLoc(@"setting.ssh");
-            cell.detailTextLabel.text = TDLoc(@"state.enabled");
-            cell.detailTextLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
-            cell.detailTextLabel.textColor = [UIColor systemGreenColor];
-            cell.accessoryView = nil;
-            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            NSString *ip = self.status.selfPeer.ipv4;
+            cell.detailTextLabel.text = ip.length > 0 ? [NSString stringWithFormat:@"%@:22", ip] : @"";
+            cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
+            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            BOOL noACL = [self.status hasSSHPolicyWarning];
+            UIView *statusView = [TDUI statusDotViewWithText:TDLoc(noACL ? @"setting.ssh_no_acl" : @"state.enabled")
+                                                       color:(noACL ? [UIColor systemOrangeColor] : [UIColor systemGreenColor])];
+            UIImageSymbolConfiguration *chCfg = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold];
+            UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:chCfg]];
+            chev.tintColor = [UIColor tertiaryLabelColor];
+            chev.frame = CGRectMake(CGRectGetWidth(statusView.frame) + 8, (CGRectGetHeight(statusView.frame) - 14) / 2.0, 9, 14);
+            UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0, 0, CGRectGetMaxX(chev.frame), CGRectGetHeight(statusView.frame))];
+            [acc addSubview:statusView];
+            [acc addSubview:chev];
+            cell.accessoryView = acc;
+            cell.accessoryType = UITableViewCellAccessoryNone;
             return cell;
         }
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"DeviceCell"]
@@ -490,6 +501,26 @@ static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSStri
     }
     if (s == TDOverviewSectionThisDevice) {
         if (indexPath.row == 4) {
+            if ([self.status hasSSHPolicyWarning]) {
+                __weak typeof(self) weakSelf = self;
+                UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"setting.ssh")
+                                                                            message:TDLoc(@"setting.ssh_no_acl_msg")
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+                [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.admin_console") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+                    [[UIApplication sharedApplication] openURL:[TDUI adminConsoleURLForControlURL:weakSelf.prefs.controlURL path:@"/admin/acls"] options:@{} completionHandler:nil];
+                }]];
+                [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.open_settings") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+                    UINavigationController *nav = [weakSelf selectTabWithRootClass:[TDSettingsViewController class]];
+                    if (nav) {
+                        [nav popToRootViewControllerAnimated:NO];
+                        UIViewController *root = nav.viewControllers.firstObject;
+                        if ([root isKindOfClass:[TDSettingsViewController class]]) [(TDSettingsViewController *)root scrollToTailscaleSSH];
+                    }
+                }]];
+                [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
+                [self presentViewController:ac animated:YES completion:nil];
+                return;
+            }
             UINavigationController *nav = [self selectTabWithRootClass:[TDSettingsViewController class]];
             if (nav) {
                 [nav popToRootViewControllerAnimated:NO];

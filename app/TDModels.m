@@ -109,6 +109,17 @@ static long long TDI64(id val) {
 
 @implementation TDStatus
 
+- (BOOL)hasSSHPolicyWarning {
+    for (NSString *msg in self.health) {
+        if ([msg rangeOfString:@"Tailscale SSH" options:NSCaseInsensitiveSearch].location != NSNotFound &&
+            ([msg rangeOfString:@"access controls" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+             [msg rangeOfString:@"ACL" options:NSCaseInsensitiveSearch].location != NSNotFound)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 + (instancetype)statusFromDict:(NSDictionary *)dict {
     TDStatus *st = [TDStatus new];
     st.backendState = TDStr(dict[@"BackendState"]);

@@ -1,0 +1,399 @@
+diff --git a/feature/ssh/ssh.go b/feature/ssh/ssh.go
+index b772db0..c25cca3 100644
+--- a/feature/ssh/ssh.go
++++ b/feature/ssh/ssh.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build ((linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9) && !ts_omit_ssh
++//go:build ((linux && !android) || darwin || freebsd || openbsd || plan9) && !ts_omit_ssh
+ 
+ // Package ssh registers the Tailscale SSH feature, including host key
+ // management and the SSH server.
+diff --git a/ssh/tailssh/c2n.go b/ssh/tailssh/c2n.go
+index 3a1d897..a29b8b0 100644
+--- a/ssh/tailssh/c2n.go
++++ b/ssh/tailssh/c2n.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9
++//go:build (linux && !android) || darwin || freebsd || openbsd || plan9
+ 
+ package tailssh
+ 
+diff --git a/ssh/tailssh/connmonitor.go b/ssh/tailssh/connmonitor.go
+index a850c7d..f48bc2b 100644
+--- a/ssh/tailssh/connmonitor.go
++++ b/ssh/tailssh/connmonitor.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd
++//go:build (linux && !android) || darwin || freebsd || openbsd
+ 
+ package tailssh
+ 
+diff --git a/ssh/tailssh/fwdchild.go b/ssh/tailssh/fwdchild.go
+index a2100fe..4e0e902 100644
+--- a/ssh/tailssh/fwdchild.go
++++ b/ssh/tailssh/fwdchild.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd
++//go:build (linux && !android) || darwin || freebsd || openbsd
+ 
+ // The ssh-monitor spawns forwarding children as "tailscaled
+ // be-child ssh-fwd", one per dial/listen op.
+@@ -114,7 +114,7 @@ func fwdCredGroups(gid uint32, gids []uint32) []uint32 {
+ 	if len(groups) == 0 || groups[0] != gid {
+ 		groups = append([]uint32{gid}, groups...)
+ 	}
+-	if runtime.GOOS == "darwin" && len(groups) > 16 {
++	if (runtime.GOOS == "darwin" || runtime.GOOS == "ios") && len(groups) > 16 {
+ 		groups = groups[:16]
+ 	}
+ 	return groups
+diff --git a/ssh/tailssh/fwdmonitor.go b/ssh/tailssh/fwdmonitor.go
+index 0cf6461..ab3ef62 100644
+--- a/ssh/tailssh/fwdmonitor.go
++++ b/ssh/tailssh/fwdmonitor.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd
++//go:build (linux && !android) || darwin || freebsd || openbsd
+ 
+ // The monitor-backed forwarding paths. On unix, all forwarded sockets are
+ // dialed and bound by one-shot children of the per-connection ssh-monitor
+diff --git a/ssh/tailssh/hostkeys.go b/ssh/tailssh/hostkeys.go
+index c22d3a2..793cd03 100644
+--- a/ssh/tailssh/hostkeys.go
++++ b/ssh/tailssh/hostkeys.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9
++//go:build (linux && !android) || darwin || freebsd || openbsd || plan9
+ 
+ package tailssh
+ 
+diff --git a/ssh/tailssh/incubator.go b/ssh/tailssh/incubator.go
+index 7f57271..257236a 100644
+--- a/ssh/tailssh/incubator.go
++++ b/ssh/tailssh/incubator.go
+@@ -7,7 +7,7 @@
+ // and groups to the specified `--uid`, `--gid` and `--groups`, and
+ // then launches the requested `--cmd`.
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd
++//go:build (linux && !android) || darwin || freebsd || openbsd
+ 
+ package tailssh
+ 
+@@ -584,6 +584,9 @@ func runningAsRoot() bool {
+ // Note that this uses unix.Exec to replace the current process, so in cases
+ // where we actually do run login, no subsequent Go code will execute.
+ func tryExecLogin(dlogf logger.Logf, ia incubatorArgs) error {
++	if runtime.GOOS == "ios" {
++		return nil
++	}
+ 	// Only the macOS version of the login command supports executing a
+ 	// command, all other versions only support launching a shell without
+ 	// taking any arguments.
+@@ -815,7 +818,7 @@ func doDropPrivileges(dlogf logger.Logf, wantUid, wantGid int, supplementaryGrou
+ 	euid := os.Geteuid()
+ 	egid := os.Getegid()
+ 
+-	if runtime.GOOS == darwin || runtime.GOOS == freebsd {
++	if runtime.GOOS == darwin || runtime.GOOS == "ios" || runtime.GOOS == freebsd {
+ 		// On FreeBSD and Darwin, the first entry returned from the
+ 		// getgroups(2) syscall is the egid, and changing it with
+ 		// setgroups(2) changes the egid of the process. This is
+@@ -1430,7 +1433,7 @@ func shellArgs(isShell bool, cmd string) []string {
+ }
+ 
+ func setGroups(groupIDs []int) error {
+-	if runtime.GOOS == darwin && len(groupIDs) > 16 {
++	if (runtime.GOOS == darwin || runtime.GOOS == "ios") && len(groupIDs) > 16 {
+ 		// darwin returns "invalid argument" if more than 16 groups are passed to syscall.Setgroups
+ 		// some info can be found here:
+ 		// https://opensource.apple.com/source/samba/samba-187.8/patches/support-darwin-initgroups-syscall.auto.html
+diff --git a/ssh/tailssh/listen.go b/ssh/tailssh/listen.go
+index f57f933..77e7a1a 100644
+--- a/ssh/tailssh/listen.go
++++ b/ssh/tailssh/listen.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9
++//go:build (linux && !android) || darwin || freebsd || openbsd || plan9
+ 
+ package tailssh
+ 
+diff --git a/ssh/tailssh/monitor.go b/ssh/tailssh/monitor.go
+index a158caa..c21cf88 100644
+--- a/ssh/tailssh/monitor.go
++++ b/ssh/tailssh/monitor.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd
++//go:build (linux && !android) || darwin || freebsd || openbsd
+ 
+ // The per-connection privileged ssh-monitor process. tailscaled spawns
+ // it, as "tailscaled be-child ssh-monitor", once a connection is
+diff --git a/ssh/tailssh/monitor_client.go b/ssh/tailssh/monitor_client.go
+index af4e773..d238d8c 100644
+--- a/ssh/tailssh/monitor_client.go
++++ b/ssh/tailssh/monitor_client.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd
++//go:build (linux && !android) || darwin || freebsd || openbsd
+ 
+ // monitorClient is tailscaled's side of the ssh-monitor RPC channel.
+ // It spawns the per-connection monitor process, re-exec'ing the
+diff --git a/ssh/tailssh/monitor_other.go b/ssh/tailssh/monitor_other.go
+index d295478..77affdc 100644
+--- a/ssh/tailssh/monitor_other.go
++++ b/ssh/tailssh/monitor_other.go
+@@ -1,11 +1,14 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (darwin && !ios) || freebsd || openbsd
++//go:build darwin || freebsd || openbsd
+ 
+ package tailssh
+ 
+-import "syscall"
++import (
++	"runtime"
++	"syscall"
++)
+ 
+ // monChildAttr returns the SysProcAttr for one monitor child. This
+ // variant carries no Pdeathsig because that field does not exist on
+@@ -26,6 +29,15 @@ func scrubFds() error {
+ 	if err := scrubFdsByScan("/dev/fd"); err == nil {
+ 		return nil
+ 	}
++	if err := scrubFdsByScan("/proc/self/fd"); err == nil {
++		return nil
++	}
++	if runtime.GOOS == "ios" {
++		for fd := 3; fd < 1024; fd++ {
++			syscall.CloseOnExec(fd)
++		}
++		return nil
++	}
+ 	return scrubFdsByScan("/proc/self/fd")
+ }
+ 
+diff --git a/ssh/tailssh/monitor_rpc.go b/ssh/tailssh/monitor_rpc.go
+index 84d8b39..74005fb 100644
+--- a/ssh/tailssh/monitor_rpc.go
++++ b/ssh/tailssh/monitor_rpc.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd
++//go:build (linux && !android) || darwin || freebsd || openbsd
+ 
+ // Monitor RPC wire codec.
+ //
+diff --git a/ssh/tailssh/process_unix.go b/ssh/tailssh/process_unix.go
+index 70df04b..0fbbf99 100644
+--- a/ssh/tailssh/process_unix.go
++++ b/ssh/tailssh/process_unix.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9
++//go:build (linux && !android) || darwin || freebsd || openbsd || plan9
+ 
+ package tailssh
+ 
+diff --git a/ssh/tailssh/session.go b/ssh/tailssh/session.go
+index 5648a73..b8a5c21 100644
+--- a/ssh/tailssh/session.go
++++ b/ssh/tailssh/session.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9
++//go:build (linux && !android) || darwin || freebsd || openbsd || plan9
+ 
+ package tailssh
+ 
+diff --git a/ssh/tailssh/sessmonitor.go b/ssh/tailssh/sessmonitor.go
+index 98520d9..7332114 100644
+--- a/ssh/tailssh/sessmonitor.go
++++ b/ssh/tailssh/sessmonitor.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd
++//go:build (linux && !android) || darwin || freebsd || openbsd
+ 
+ // Session processes are launched by the connection's privileged monitor.
+ // tailscaled keeps the parent I/O descriptors and passes the child's stdio
+diff --git a/ssh/tailssh/sftp.go b/ssh/tailssh/sftp.go
+index d872aed..dca1fc7 100644
+--- a/ssh/tailssh/sftp.go
++++ b/ssh/tailssh/sftp.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9
++//go:build (linux && !android) || darwin || freebsd || openbsd || plan9
+ 
+ package tailssh
+ 
+diff --git a/ssh/tailssh/tailssh.go b/ssh/tailssh/tailssh.go
+index a893a66..936f82e 100644
+--- a/ssh/tailssh/tailssh.go
++++ b/ssh/tailssh/tailssh.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9
++//go:build (linux && !android) || darwin || freebsd || openbsd || plan9
+ 
+ // Package tailssh is an SSH server integrated into Tailscale.
+ package tailssh
+@@ -143,7 +143,11 @@ func init() {
+ 	ipnlocal.RegisterNewSSHServer(func(logf logger.Logf, lb *ipnlocal.LocalBackend) (ipnlocal.SSHServer, error) {
+ 		tsd, err := os.Executable()
+ 		if err != nil {
+-			return nil, err
++			if runtime.GOOS == "ios" && len(os.Args) > 0 {
++				tsd = os.Args[0]
++			} else {
++				return nil, err
++			}
+ 		}
+ 		srv := &server{
+ 			lb:             lb,
+diff --git a/ssh/tailssh/user.go b/ssh/tailssh/user.go
+index ac20e73..43295d7 100644
+--- a/ssh/tailssh/user.go
++++ b/ssh/tailssh/user.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9
++//go:build (linux && !android) || darwin || freebsd || openbsd || plan9
+ 
+ package tailssh
+ 
+diff --git a/ssh/tailssh/user_unix.go b/ssh/tailssh/user_unix.go
+index d482b09..ae0766b 100644
+--- a/ssh/tailssh/user_unix.go
++++ b/ssh/tailssh/user_unix.go
+@@ -1,7 +1,7 @@
+ // Copyright (c) Tailscale Inc & contributors
+ // SPDX-License-Identifier: BSD-3-Clause
+ 
+-//go:build (linux && !android) || (darwin && !ios) || freebsd || openbsd || plan9
++//go:build (linux && !android) || darwin || freebsd || openbsd || plan9
+ 
+ package tailssh
+ 
+@@ -46,26 +46,60 @@ func (u *userMeta) LoginShell() string {
+ 	if runtime.GOOS == "plan9" {
+ 		return "/bin/rc"
+ 	}
+-	if u.loginShellCached != "" {
+-		// This field should be populated on Linux, at least, because
+-		// func userLookup on Linux uses "getent" to look up the user
+-		// and that populates it.
+-		return u.loginShellCached
+-	}
+-	switch runtime.GOOS {
+-	case "darwin":
+-		// Note: /Users/username is key, and not the same as u.HomeDir.
+-		out, _ := exec.Command("dscl", ".", "-read", filepath.Join("/Users", u.Username), "UserShell").Output()
+-		// out is "UserShell: /bin/bash"
+-		s, ok := strings.CutPrefix(string(out), "UserShell: ")
+-		if ok {
+-			return strings.TrimSpace(s)
++	sh := u.loginShellCached
++	if sh == "" {
++		switch runtime.GOOS {
++		case "darwin":
++			// Note: /Users/username is key, and not the same as u.HomeDir.
++			out, _ := exec.Command("dscl", ".", "-read", filepath.Join("/Users", u.Username), "UserShell").Output()
++			// out is "UserShell: /bin/bash"
++			if s, ok := strings.CutPrefix(string(out), "UserShell: "); ok {
++				sh = strings.TrimSpace(s)
++			}
+ 		}
+ 	}
+-	if e := os.Getenv("SHELL"); e != "" {
+-		return e
++	if sh == "" {
++		sh = os.Getenv("SHELL")
+ 	}
+-	return "/bin/sh"
++	if sh == "" {
++		sh = "/bin/sh"
++	}
++	if runtime.GOOS == "ios" {
++		return resolveIOSShell(sh)
++	}
++	return sh
++}
++
++func resolveIOSShell(sh string) string {
++	if _, err := os.Stat(sh); err == nil {
++		return sh
++	}
++	jbRoot := os.Getenv("TAILSCALE_IOS_JBROOT")
++	if jbRoot == "" && len(os.Args) > 0 {
++		for _, marker := range []string{"/usr/libexec/", "/usr/sbin/", "/usr/bin/"} {
++			if idx := strings.Index(os.Args[0], marker); idx > 0 {
++				jbRoot = os.Args[0][:idx]
++				break
++			}
++		}
++	}
++	if jbRoot == "" {
++		jbRoot = "/var/jb"
++	}
++	candidates := []string{
++		filepath.Join(jbRoot, sh),
++		filepath.Join(jbRoot, "/usr/bin/zsh"),
++		filepath.Join(jbRoot, "/usr/bin/bash"),
++		filepath.Join(jbRoot, "/usr/bin/sh"),
++		filepath.Join(jbRoot, "/bin/sh"),
++		"/bin/sh",
++	}
++	for _, c := range candidates {
++		if _, err := os.Stat(c); err == nil {
++			return c
++		}
++	}
++	return sh
+ }
+ 
+ // defaultPathTmpl specifies the default PATH template to use for new sessions.

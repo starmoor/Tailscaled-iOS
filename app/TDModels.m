@@ -208,6 +208,7 @@ static long long TDI64(id val) {
     p.wantRunning = TDBool(dict[@"WantRunning"]);
     p.routeAll = TDBool(dict[@"RouteAll"]);
     p.shieldsUp = TDBool(dict[@"ShieldsUp"]);
+    p.runSSH = TDBool(dict[@"RunSSH"]);
     p.hostname = TDStr(dict[@"Hostname"]);
     p.controlURL = TDStr(dict[@"ControlURL"]);
     p.exitNodeID = TDStr(dict[@"ExitNodeID"]);

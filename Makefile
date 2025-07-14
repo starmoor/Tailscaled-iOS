@@ -44,7 +44,6 @@ TS_OMIT_TAGS := \
 	ts_omit_resolved \
 	ts_omit_sdnotify \
 	ts_omit_serve \
-	ts_omit_ssh \
 	ts_omit_synology \
 	ts_omit_syspolicy \
 	ts_omit_systray \

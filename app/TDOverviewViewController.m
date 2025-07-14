@@ -311,7 +311,7 @@ static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSStri
     switch ((TDOverviewSection)[self activeSections][section].integerValue) {
         case TDOverviewSectionHero: return 1;
         case TDOverviewSectionAuth: return 1;
-        case TDOverviewSectionThisDevice: return 4;
+        case TDOverviewSectionThisDevice: return self.prefs.runSSH ? 5 : 4;
         case TDOverviewSectionHealth: return (NSInteger)self.status.health.count;
         case TDOverviewSectionActions: return self.daemonReachable ? 5 : 1;
     }
@@ -349,6 +349,17 @@ static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSStri
     }
 
     if (s == TDOverviewSectionThisDevice) {
+        if (indexPath.row == 4) {
+            UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"DeviceSSHCell"]
+                ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"DeviceSSHCell"];
+            cell.textLabel.text = TDLoc(@"setting.ssh");
+            cell.detailTextLabel.text = TDLoc(@"state.enabled");
+            cell.detailTextLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+            cell.detailTextLabel.textColor = [UIColor systemGreenColor];
+            cell.accessoryView = nil;
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            return cell;
+        }
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"DeviceCell"]
             ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"DeviceCell"];
         cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
@@ -478,6 +489,15 @@ static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSStri
         return;
     }
     if (s == TDOverviewSectionThisDevice) {
+        if (indexPath.row == 4) {
+            UINavigationController *nav = [self selectTabWithRootClass:[TDSettingsViewController class]];
+            if (nav) {
+                [nav popToRootViewControllerAnimated:NO];
+                UIViewController *root = nav.viewControllers.firstObject;
+                if ([root isKindOfClass:[TDSettingsViewController class]]) [(TDSettingsViewController *)root scrollToTailscaleSSH];
+            }
+            return;
+        }
         NSString *val = [self deviceFieldValueAtRow:indexPath.row];
         if (val.length > 0) [TDUI copyText:val inView:self.navigationController.view];
         return;

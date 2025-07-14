@@ -22,7 +22,7 @@ iOS 后台 Tailscale 服务与控制 App（TailDesk）。基于官方 [tailscale
 
 Tailscale 可以把你的手机、家里电脑、NAS、服务器连成同一个虚拟局域网，不需要公网 IP，也不用折腾路由器端口转发。
 
-**常见场景**：出门在外用流量时，可以直接用手机访问家里的 NAS 看电影、远程连电脑、进软路由后台，或者跨设备互传文件。
+出门在外用流量时，可以直接用手机访问家里的 NAS 看电影、远程连电脑、进软路由后台，或者跨设备互传文件。
 
 ## 支持的功能
 
@@ -78,7 +78,7 @@ Background Tailscale daemon and control app (TailDesk) for iOS. Built from upstr
 
 Tailscale connects your phone, home computer, NAS, and servers into a single private virtual LAN—no public IP or router port forwarding required.
 
-**Example use case**: When you're out on cellular data, you can reach your home NAS to stream movies, remote into your computer, open your router dashboard, or transfer files between devices.
+When you're out on cellular data, you can reach your home NAS to stream movies, remote into your computer, open your router dashboard, or transfer files between devices.
 
 ## Supported Features
 

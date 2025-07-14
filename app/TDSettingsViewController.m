@@ -288,13 +288,16 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
     }
 }
 
-- (UITableViewCell *)switchCellWithTitle:(NSString *)title subtitle:(NSString *)sub isOn:(BOOL)isOn enabled:(BOOL)enabled tag:(TDSwitchTag)tag {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+- (UITableViewCell *)switchCellWithTitle:(NSString *)title subtitle:(nullable NSString *)sub isOn:(BOOL)isOn enabled:(BOOL)enabled tag:(TDSwitchTag)tag {
+    UITableViewCellStyle style = sub.length > 0 ? UITableViewCellStyleSubtitle : UITableViewCellStyleDefault;
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:style reuseIdentifier:nil];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     cell.textLabel.text = title;
-    cell.detailTextLabel.text = sub;
-    cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-    cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
+    if (sub.length > 0) {
+        cell.detailTextLabel.text = sub;
+        cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
+    }
     cell.accessoryView = [TDUI switchWithInfoAccessoryOn:isOn enabled:enabled tag:tag target:self
                                             switchAction:@selector(onRoutingSwitchChanged:)
                                               infoAction:@selector(onRoutingInfoTapped:)];
@@ -311,21 +314,21 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
             return cell;
         }
         if (indexPath.row == 1) {
-            return [self switchCellWithTitle:TDLoc(@"setting.advertise_exit") subtitle:TDLoc(@"setting.advertise_exit_sub")
+            return [self switchCellWithTitle:TDLoc(@"setting.advertise_exit") subtitle:nil
                                         isOn:self.prefs.isAdvertisingExitNode enabled:editable tag:TDSwitchTagAdvertiseExit];
         }
         if (indexPath.row == 2) {
-            return [self switchCellWithTitle:TDLoc(@"setting.accept_routes") subtitle:TDLoc(@"setting.accept_routes_sub")
+            return [self switchCellWithTitle:TDLoc(@"setting.accept_routes") subtitle:nil
                                         isOn:self.prefs.routeAll enabled:editable tag:TDSwitchTagAcceptRoutes];
         }
         if (indexPath.row == 3) {
-            return [self switchCellWithTitle:TDLoc(@"setting.shields_up") subtitle:TDLoc(@"setting.shields_up_sub")
+            return [self switchCellWithTitle:TDLoc(@"setting.shields_up") subtitle:nil
                                         isOn:self.prefs.shieldsUp enabled:editable tag:TDSwitchTagShieldsUp];
         }
         if (indexPath.row == 4) {
             BOOL noACL = (self.prefs.runSSH && self.sshPolicyWarning);
             UITableViewCell *cell = [self switchCellWithTitle:TDLoc(@"setting.ssh")
-                                                     subtitle:TDLoc(noACL ? @"setting.ssh_no_acl_sub" : @"setting.ssh_sub")
+                                                     subtitle:(noACL ? TDLoc(@"setting.ssh_no_acl_sub") : nil)
                                                          isOn:self.prefs.runSSH enabled:editable tag:TDSwitchTagRunSSH];
             if (noACL) cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
             return cell;

@@ -2,7 +2,7 @@
 
 [English](#english)
 
-iOS 后台 Tailscale 服务与控制 App（TailDesk），与 VPN 可同时打开。基于官方 [tailscale/tailscale](https://github.com/tailscale/tailscale)（`v1.106.5`）打少量 iOS 补丁构建，切换 Wi-Fi / 蜂窝网络时自动维护组网路由。
+iOS 后台 Tailscale 服务与控制 App（TailDesk）。基于官方 [tailscale/tailscale](https://github.com/tailscale/tailscale)（`v1.106.5`）打少量 iOS 补丁构建，切换 Wi-Fi / 蜂窝网络时自动维护组网路由。
 
 ## 没用过 Tailscale？
 
@@ -21,20 +21,20 @@ Tailscale 可以把你的手机、家里电脑、NAS、服务器连成同一个�
 ## 环境要求与说明
 
 - 需要越狱 iOS 15+，提供 `roothide`（`iphoneos-arm64e`）与 `rootless`（`iphoneos-arm64`）两种包。
-- 默认不接管系统 DNS，避免与其他 VPN 冲突；访问节点请直接使用 Tailscale IP，或在你的分流规则里自行处理域名。
+- 默认不接管系统 DNS，避免与 VPN 冲突；访问节点请直接使用 Tailscale IP，或在你的分流规则里自行处理域名。
 - 开启全局 Exit Node 时，请先关闭同样接管全局流量的其他 VPN。
 
 ## 安装
 
 在 Sileo 添加源 `https://repo.rusti.cc/ios/`，按越狱类型安装 `TailDesk`。登录状态会跨版本保留。
 
-与其他代理类 VPN 并存的分流规则见 [Proxy Rules](#proxy-rules)，源码编译见 [Build](#build)。
+与其他代理类 VPN 并存的分流规则见 [Proxy Rules](#proxy-rules)，界面预览见 [截图](#screenshots--截图)，源码编译见 [Build](#build)。
 
 ---
 
 # English
 
-Background Tailscale daemon and control app (TailDesk) for iOS that runs alongside other VPN apps. Built from upstream [tailscale/tailscale](https://github.com/tailscale/tailscale) (`v1.106.5`) with a small iOS patch series and automatic route restoration across network changes.
+Background Tailscale daemon and control app (TailDesk) for iOS. Built from upstream [tailscale/tailscale](https://github.com/tailscale/tailscale) (`v1.106.5`) with a small iOS patch series and automatic route restoration across network changes.
 
 ## New to Tailscale?
 
@@ -53,16 +53,24 @@ Tailscale connects your phone, home computer, NAS, and servers into a single pri
 ## Requirements & Notes
 
 - Requires jailbroken iOS 15+ (`roothide` `iphoneos-arm64e` or `rootless` `iphoneos-arm64`).
-- System DNS is intentionally not modified to avoid conflicting with other VPN apps. Use Tailscale IPs directly or configure DNS in your VPN rules.
+- System DNS is intentionally not modified to avoid conflicting with VPN apps. Use Tailscale IPs directly or configure DNS in your VPN rules.
 - Pause any other VPN that takes over default routing when using a Global Exit Node.
 
 ## Install
 
 Add `https://repo.rusti.cc/ios/` in Sileo and install `TailDesk` for your jailbreak architecture. Login state survives upgrades.
 
-See [Proxy Rules](#proxy-rules), [Build](#build), or [ARCHITECTURE.md](ARCHITECTURE.md).
+See [Screenshots](#screenshots--截图), [Proxy Rules](#proxy-rules), [Build](#build), or [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
+
+## Screenshots / 截图
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" width="320" alt="TailDesk Overview">
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshots/settings.png" width="320" alt="TailDesk Settings">
+</p>
 
 ## Proxy Rules
 

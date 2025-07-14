@@ -8,7 +8,7 @@ IOS_MIN       ?= 15.0
 ARCH          ?= arm64
 IOS_CC        ?= /usr/bin/clang
 GO            ?= go
-TAILSCALE_REF ?= v1.106.5
+TAILSCALE_REF ?= $(strip $(shell cat UPSTREAM_VERSION))
 TAILSCALE_DIR := vendor/tailscale
 BUILD_DIR     := build/$(ARCH)
 
@@ -77,14 +77,33 @@ APP_HDRS       := $(wildcard app/*.h)
 PATCH_FILES    := $(wildcard patches/*.patch)
 PATCH_STAMP    := $(BUILD_DIR)/.patched
 
-.PHONY: all fetch patch binaries app deb-rootless deb-roothide deb clean
+.PHONY: all fetch patch binaries app deb-rootless deb-roothide deb clean check-upstream sync-upstream refresh-patches
 
 all: binaries
 
 fetch:
 	@if [ ! -d "$(TAILSCALE_DIR)/.git" ]; then \
-		git clone --depth 1 --branch $(TAILSCALE_REF) https://github.com/tailscale/tailscale.git "$(TAILSCALE_DIR)"; \
+		git clone --depth 1 --branch "$(TAILSCALE_REF)" https://github.com/tailscale/tailscale.git "$(TAILSCALE_DIR)"; \
+	else \
+		cur_ref="$$(git -C "$(TAILSCALE_DIR)" describe --tags --exact-match HEAD 2>/dev/null || true)"; \
+		if [ "$$cur_ref" != "$(TAILSCALE_REF)" ]; then \
+			echo "[*] Switching vendor/tailscale: $${cur_ref:-unknown} -> $(TAILSCALE_REF)"; \
+			git -C "$(TAILSCALE_DIR)" reset --hard HEAD >/dev/null; \
+			git -C "$(TAILSCALE_DIR)" clean -fd >/dev/null; \
+			git -C "$(TAILSCALE_DIR)" fetch --depth 1 origin "refs/tags/$(TAILSCALE_REF):refs/tags/$(TAILSCALE_REF)"; \
+			git -C "$(TAILSCALE_DIR)" checkout -f "$(TAILSCALE_REF)"; \
+			rm -f "$(PATCH_STAMP)"; \
+		fi; \
 	fi
+
+check-upstream:
+	@./scripts/sync-upstream.sh --check
+
+sync-upstream:
+	@./scripts/sync-upstream.sh $(if $(REF),$(REF),)
+
+refresh-patches:
+	@./scripts/sync-upstream.sh --refresh
 
 $(PATCH_STAMP): $(PATCH_FILES) | $(BUILD_DIR)
 	@$(MAKE) fetch

@@ -6,7 +6,10 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `Makefile` | 拉取上游 Tailscale（`v1.106.5`）、应用补丁、交叉编译裁剪版 `tailscaled`/`tailscale`、`tailscale-route-guard`、`taildesk-helper` 与 `TailDesk.app`，编排 rootless/roothide 打包 |
+| `UPSTREAM_VERSION` | 锁定上游 Tailscale 稳定版 tag，供 `Makefile`、同步脚本与 CI 共用 |
+| `Makefile` | 拉取上游 Tailscale、幂等切换版本与应用补丁、交叉编译裁剪版 `tailscaled`/`tailscale`、`tailscale-route-guard`、`taildesk-helper` 与 `TailDesk.app`，编排 rootless/roothide 打包 |
+| `scripts/sync-upstream.sh` | 上游稳定版检查（`--check`/`--json`）、补丁试打与冲突 rebase 工作流、补丁重导出（`--refresh`） |
+| `.github/workflows/upstream-sync.yml` | 每周定时巡检上游新稳定版，在 macOS runner 上应用补丁并交叉编译验证，成功自动提 PR，失败自动提 Issue |
 | `patches/0001-ios-bsd-router.patch` | 修复上游 `router_userspace_bsd.go` 在 `GOOS=ios` 下跳过 ULA 路由、误用 `route del` 以及 `/0` 默认路由冲突问题（拆分为 `/1` 双路由以支持全局 Exit Node） |
 | `patches/0002-ios-noop-dns.patch` | 在 `GOOS=ios` 下让 `net/dns.NewOSConfigurator` 返回 `NewNoopManager()`，避免调用不存在的 `/usr/sbin/scutil` 并保护代理 App Fake-IP DNS |
 | `patches/0003-ios-daemon-exitnode-compat.patch` | 适配 iOS `utun` 默认名、开启 netstack Exit Node 路由、绕开空 `/etc/resolv.conf` DNS 解析、启用 `LOCAL_PEERCRED` 允许非 root 读取 `tailscaled.sock` |

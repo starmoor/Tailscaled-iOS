@@ -1,0 +1,152 @@
+name: Upstream Tailscale Sync
+
+on:
+  schedule:
+    # Weekly on Monday at 02:00 UTC
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      target_tag:
+        description: 'Optional Tailscale tag to sync (e.g. v1.106.6). Leave empty for latest stable.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check upstream stable version
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT="$(tr -d '[:space:]' < UPSTREAM_VERSION)"
+          INPUT_TAG="${{ github.event.inputs.target_tag }}"
+          if [[ -n "$INPUT_TAG" ]]; then
+            LATEST="$INPUT_TAG"
+            RELEASE_URL="https://github.com/tailscale/tailscale/releases/tag/$LATEST"
+            UP_TO_DATE=$([[ "$CURRENT" == "$LATEST" ]] && echo "true" || echo "false")
+          else
+            INFO="$(./scripts/sync-upstream.sh --check --json)"
+            echo "$INFO"
+            LATEST="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["latest"])' <<< "$INFO")"
+            RELEASE_URL="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["release_url"])' <<< "$INFO")"
+            UP_TO_DATE="$(python3 -c 'import json,sys; print(str(json.load(sys.stdin)["up_to_date"]).lower())' <<< "$INFO")"
+          fi
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "release_url=$RELEASE_URL" >> "$GITHUB_OUTPUT"
+          echo "up_to_date=$UP_TO_DATE" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Go
+        if: steps.check.outputs.up_to_date != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+
+      - name: Apply patches and verify iOS cross-compile
+        id: sync
+        if: steps.check.outputs.up_to_date != 'true'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          TARGET="${{ steps.check.outputs.latest }}"
+          IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          echo "Using iOS SDK: $IOS_SDK"
+
+          ./scripts/sync-upstream.sh "$TARGET" --no-build 2>&1 | tee sync.log
+          make SDK="$IOS_SDK" build/arm64/tailscaled build/arm64/tailscale 2>&1 | tee -a sync.log
+
+          TAILSCALED_SIZE="$(ls -lh build/arm64/tailscaled | awk '{print $5}')"
+          TAILSCALE_SIZE="$(ls -lh build/arm64/tailscale | awk '{print $5}')"
+          echo "tailscaled_size=$TAILSCALED_SIZE" >> "$GITHUB_OUTPUT"
+          echo "tailscale_size=$TAILSCALE_SIZE" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update PR on success
+        if: steps.check.outputs.up_to_date != 'true' && steps.sync.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT="${{ steps.check.outputs.current }}"
+          LATEST="${{ steps.check.outputs.latest }}"
+          RELEASE_URL="${{ steps.check.outputs.release_url }}"
+          BRANCH="chore/upstream-${LATEST}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add UPSTREAM_VERSION patches/
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git commit -m "chore(upstream): bump Tailscale to ${LATEST}"
+          git push -f origin "$BRANCH"
+
+          BODY=$(cat <<EOF
+          Automated upstream sync from \`${CURRENT}\` to \`${LATEST}\`.
+
+          - Release notes: ${RELEASE_URL}
+          - All iOS patches applied cleanly
+          - Cross-compilation verified on macOS iOS SDK:
+            - \`tailscaled\`: ${{ steps.sync.outputs.tailscaled_size }}
+            - \`tailscale\`: ${{ steps.sync.outputs.tailscale_size }}
+
+          Please run a quick on-device smoke test before merging.
+          EOF
+          )
+
+          if gh pr view "$BRANCH" >/dev/null 2>&1; then
+            gh pr edit "$BRANCH" --title "chore(upstream): bump Tailscale to ${LATEST}" --body "$BODY"
+          else
+            gh pr create --head "$BRANCH" --title "chore(upstream): bump Tailscale to ${LATEST}" --body "$BODY"
+          fi
+
+      - name: Report failure via Issue
+        if: steps.check.outputs.up_to_date != 'true' && steps.sync.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT="${{ steps.check.outputs.current }}"
+          LATEST="${{ steps.check.outputs.latest }}"
+          RELEASE_URL="${{ steps.check.outputs.release_url }}"
+          TITLE="Upstream sync failed: ${LATEST}"
+
+          LOG_TAIL="$(tail -n 60 sync.log 2>/dev/null || echo 'No log captured.')"
+          BODY=$(cat <<EOF
+          Automated upstream sync from \`${CURRENT}\` to \`${LATEST}\` failed.
+
+          - Release notes: ${RELEASE_URL}
+          - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          To resolve locally:
+          \`\`\`bash
+          ./scripts/sync-upstream.sh ${LATEST}
+          \`\`\`
+
+          <details>
+          <summary>Recent log output</summary>
+
+          \`\`\`
+          ${LOG_TAIL}
+          \`\`\`
+          </details>
+          EOF
+          )
+
+          EXISTING="$(gh issue list --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty')"
+          if [[ -n "$EXISTING" ]]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi

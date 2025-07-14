@@ -187,13 +187,20 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
         __strong typeof(weakSelf) self = weakSelf;
         UITableViewCell *cell = self ? [self.tableView cellForRowAtIndexPath:ip] : nil;
         if (!cell) return;
-        UIColor *orig = cell.contentView.backgroundColor;
+        UIView *flash = [[UIView alloc] initWithFrame:cell.bounds];
+        flash.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        flash.backgroundColor = [[UIColor systemBlueColor] colorWithAlphaComponent:0.14];
+        flash.userInteractionEnabled = NO;
+        flash.alpha = 0.0;
+        [cell addSubview:flash];
         [UIView animateWithDuration:0.2 animations:^{
-            cell.contentView.backgroundColor = [[UIColor systemBlueColor] colorWithAlphaComponent:0.14];
+            flash.alpha = 1.0;
         } completion:^(BOOL finished) {
             [UIView animateWithDuration:0.45 delay:0.35 options:0 animations:^{
-                cell.contentView.backgroundColor = orig ?: [UIColor clearColor];
-            } completion:nil];
+                flash.alpha = 0.0;
+            } completion:^(BOOL done) {
+                [flash removeFromSuperview];
+            }];
         }];
     });
 }

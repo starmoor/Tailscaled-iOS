@@ -29,15 +29,17 @@ Tailscale 可以把你的手机、家里电脑、NAS、服务器连成同一个�
 - 扫码 / 浏览器登录、多账号切换
 - 设备列表、实时 Ping、网络诊断（`netcheck`）
 - Exit Node（共享本机或作为客户端使用）、子网路由（接收与广播）
+- Tailscale SSH（默认关闭，按需开启，不与 OpenSSH 冲突）
 - Taildrop 文件与文本互传
 
 ## iOS 补丁
 
-基于官方源码仅应用 3 个补丁：
+基于官方源码仅应用 4 个补丁：
 
 - **BSD 路由适配**（`0001-ios-bsd-router.patch`）：支持 iOS `utun` 路由管理与 `route delete` 命令；将 `/0` 默认路由拆为两条 `/1` 路由，避免覆盖系统默认网关。
 - **跳过系统 DNS 修改**（`0002-ios-noop-dns.patch`）：在 iOS 上启用 noop DNS 管理器，不修改系统 DNS。
 - **守护进程与 Exit Node 兼容**（`0003-ios-daemon-exitnode-compat.patch`）：将 `ios` 纳入 `utun` 命名、netstack 子网处理、接口识别与 Unix socket 对端凭据校验，并改用 Go `net` 包处理 Exit Node DNS 转发。
+- **Tailscale SSH 适配**（`0004-ios-tailssh.patch`）：为 `ios` 开放 `tailssh` 编译，补齐 16 组权限上限、文件描述符清理、`os.Executable()` 回退，以及兼容 `roothide` 与 `rootless` 的登录 shell 路径解析。
 
 ## 环境要求与说明
 
@@ -82,15 +84,17 @@ Tailscale connects your phone, home computer, NAS, and servers into a single pri
 - Browser / QR code login and multi-account switching
 - Device list, live Ping, and on-device `netcheck`
 - Exit Node (advertise and use) and subnet routes (accept and advertise)
+- Tailscale SSH (opt-in, off by default, coexists with OpenSSH)
 - Taildrop file and text snippet transfers
 
 ## iOS Patches
 
-Only 3 small patches are applied on top of upstream:
+Only 4 small patches are applied on top of upstream:
 
 - **BSD router support** (`0001-ios-bsd-router.patch`): Enables iOS `utun` route management with `route delete` and splits `/0` default routes into two `/1` routes to avoid colliding with the OS default gateway.
 - **No-op DNS manager** (`0002-ios-noop-dns.patch`): Uses the no-op DNS manager on iOS so system DNS is left untouched.
 - **Daemon & Exit Node compatibility** (`0003-ios-daemon-exitnode-compat.patch`): Adds `ios` to `utun` naming, netstack subnet handling, interface detection, and Unix socket peer-credential checks, and routes Exit Node DNS queries through Go's `net` package.
+- **Tailscale SSH support** (`0004-ios-tailssh.patch`): Enables `tailssh` on `ios`, handles Darwin's 16-group limit, FD cleanup, `os.Executable()` fallback, and resolves login shell paths across `roothide` and `rootless` jailbreaks.
 
 ## Requirements & Notes
 

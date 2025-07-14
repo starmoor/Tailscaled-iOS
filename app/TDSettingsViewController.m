@@ -311,8 +311,8 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
         if (indexPath.row < (NSInteger)subnets.count) {
             NSString *cidr = subnets[indexPath.row];
             BOOL pending = self.hasStatus && ![self.approvedSubnetRoutes containsObject:cidr];
-            UITableViewCell *cell = TDValueCell(cidr, pending ? TDLoc(@"subnet.pending") : @"", YES, NO);
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            UITableViewCell *cell = TDValueCell(cidr, pending ? TDLoc(@"subnet.pending") : @"", YES, pending);
+            if (!pending) cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightRegular];
             cell.detailTextLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
             cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
@@ -481,15 +481,32 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
         }
         return;
     }
-    if (indexPath.section == TDSettingsSectionSubnets && indexPath.row == (NSInteger)[self.prefs subnetRoutesOnly].count) {
-        if (![self canEditPrefs]) return;
-        [TDSettingsDialogs presentSubnetPickerFrom:self onAddCIDR:^(NSString *cidr) {
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self || ![self canEditPrefs]) return;
-            NSMutableArray<NSString *> *subnets = [[self.prefs subnetRoutesOnly] mutableCopy] ?: [NSMutableArray array];
-            if (![subnets containsObject:cidr]) [subnets addObject:cidr];
-            [self updateAdvertiseRoutesWithExitNode:self.prefs.isAdvertisingExitNode subnets:subnets];
-        }];
+    if (indexPath.section == TDSettingsSectionSubnets) {
+        NSArray<NSString *> *subnets = [self.prefs subnetRoutesOnly] ?: @[];
+        if (indexPath.row < (NSInteger)subnets.count) {
+            NSString *cidr = subnets[indexPath.row];
+            if (self.hasStatus && ![self.approvedSubnetRoutes containsObject:cidr]) {
+                UIAlertController *ac = [UIAlertController alertControllerWithTitle:cidr
+                                                                            message:TDLoc(@"subnet.pending_msg")
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+                [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.admin_console") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+                    [[UIApplication sharedApplication] openURL:[TDUI adminConsoleURLForControlURL:weakSelf.prefs.controlURL path:@"/admin/machines"] options:@{} completionHandler:nil];
+                }]];
+                [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
+                [self presentViewController:ac animated:YES completion:nil];
+            }
+            return;
+        }
+        if (indexPath.row == (NSInteger)subnets.count) {
+            if (![self canEditPrefs]) return;
+            [TDSettingsDialogs presentSubnetPickerFrom:self onAddCIDR:^(NSString *cidr) {
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self || ![self canEditPrefs]) return;
+                NSMutableArray<NSString *> *cur = [[self.prefs subnetRoutesOnly] mutableCopy] ?: [NSMutableArray array];
+                if (![cur containsObject:cidr]) [cur addObject:cidr];
+                [self updateAdvertiseRoutesWithExitNode:self.prefs.isAdvertisingExitNode subnets:cur];
+            }];
+        }
         return;
     }
     if (indexPath.section == TDSettingsSectionDaemon) {

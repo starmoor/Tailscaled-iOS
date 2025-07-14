@@ -16,7 +16,7 @@
         },
         {
           "class": "DepictionMarkdownView",
-          "markdown": "### Features\n\n- Resident background daemon with automatic route restoration\n- Device list, live Ping, QR login, and multi-account switching\n- Exit Node (advertise and use) and subnet routes\n- Taildrop file and text snippet transfers\n- On-device `netcheck`\n- 简体中文, English, and Русский"
+          "markdown": "### Features\n\n- Resident background daemon with automatic route restoration\n- Device list, live Ping, QR login, and multi-account switching\n- Exit Node (advertise and use) and subnet routes\n- Built-in Tailscale SSH (off by default, enabled on demand)\n- Taildrop file and text snippet transfers\n- On-device `netcheck`\n- 简体中文, English, and Русский"
         },
         {
           "class": "DepictionSeparatorView"
@@ -28,7 +28,7 @@
         {
           "class": "DepictionTableButtonView",
           "title": "Project Page (GitHub)",
-          "action": "https://github.com/starmoor/tailscaled-ios",
+          "action": "https://github.com/starmoor/Tailscaled-iOS",
           "openExternal": true
         }
       ]

@@ -16,7 +16,7 @@
         },
         {
           "class": "DepictionMarkdownView",
-          "markdown": "### 主要功能\n\n- 后台常驻运行，支持开机自启与手动启停\n- 设备列表、实时 Ping、扫码登录、多账号切换与 Headscale\n- 双向 Exit Node 与子网路由（接收与广播）\n- Taildrop 文件与文本互传\n- 本地网络诊断 `netcheck`\n- 支持简体中文、English、Русский"
+          "markdown": "### 主要功能\n\n- 后台常驻运行，支持开机自启与手动启停\n- 设备列表、实时 Ping、扫码登录、多账号切换与 Headscale\n- 双向 Exit Node 与子网路由（接收与广播）\n- 内置 Tailscale SSH（默认关闭、按需开启）\n- Taildrop 文件与文本互传\n- 本地网络诊断 `netcheck`\n- 支持简体中文、English、Русский"
         },
         {
           "class": "DepictionSeparatorView"
@@ -28,7 +28,7 @@
         {
           "class": "DepictionTableButtonView",
           "title": "项目主页（GitHub）",
-          "action": "https://github.com/starmoor/tailscaled-ios",
+          "action": "https://github.com/starmoor/Tailscaled-iOS",
           "openExternal": true
         }
       ]

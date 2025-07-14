@@ -14,14 +14,14 @@ iOS 后台 Tailscale 服务与控制 App（TailDesk）。基于官方 [tailscale
 
 **相比 Shadowrocket 内置 Tailscale**
 
-- **完整的官方功能与双向组网**：代理软件内置实现通常只提供单向出站代理，而这里运行完整的官方 `tailscaled`，支持其他设备反向访问本机、NAT 直连打洞、Taildrop 文件与文本互传、多账号切换、设备诊断，以及将手机作为 Exit Node 或子网路由对外共享。
+- **完整官方客户端与双向组网**：代理软件内置实现通常只提供单向出站代理，这里运行完整的官方 `tailscaled`，支持其他设备反向访问本机与 NAT 直连打洞，并保留下方全部原生功能。
 - **独立于代理软件运行**：重启、切换或关闭代理 App 都不会让组网断开。
 
 ## 没用过 Tailscale？
 
 Tailscale 可以把你的手机、家里电脑、NAS、服务器连成同一个虚拟局域网，不需要公网 IP，也不用折腾路由器端口转发。
 
-**常见场景**：出门在外用流量时，可以直接用手机访问家里的 NAS 看电影、远程连电脑、进软路由后台，或者跨设备互传文件。这个插件让 Tailscale 作为服务在后台常驻。
+**常见场景**：出门在外用流量时，可以直接用手机访问家里的 NAS 看电影、远程连电脑、进软路由后台，或者跨设备互传文件。
 
 ## 支持的功能
 
@@ -67,14 +67,14 @@ Background Tailscale daemon and control app (TailDesk) for iOS. Built from upstr
 
 **Compared to Shadowrocket's built-in Tailscale**
 
-- **Full upstream `tailscaled` and two-way mesh**: Proxy apps typically offer outbound-only access to peers. Running upstream `tailscaled` brings inbound connectivity from other peers, direct NAT traversal, Taildrop file/text transfers, multi-account switching, `netcheck`, and Exit Node / subnet route advertising.
+- **Full upstream daemon and two-way mesh**: Proxy apps typically offer outbound-only access to peers. Running upstream `tailscaled` enables inbound access from other peers, direct NAT traversal, and the full native feature set below.
 - **Independent lifecycle**: Stopping, restarting, or switching your proxy app never drops your Tailscale connection.
 
 ## New to Tailscale?
 
 Tailscale connects your phone, home computer, NAS, and servers into a single private virtual LAN—no public IP or router port forwarding required.
 
-**Example use case**: When you're out on cellular data, you can reach your home NAS to stream movies, remote into your computer, open your router dashboard, or transfer files between devices. This package keeps Tailscale running as a background service.
+**Example use case**: When you're out on cellular data, you can reach your home NAS to stream movies, remote into your computer, open your router dashboard, or transfer files between devices.
 
 ## Supported Features
 

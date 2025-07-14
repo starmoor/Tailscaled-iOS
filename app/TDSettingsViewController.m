@@ -310,15 +310,14 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
         NSArray<NSString *> *subnets = [self.prefs subnetRoutesOnly] ?: @[];
         if (indexPath.row < (NSInteger)subnets.count) {
             NSString *cidr = subnets[indexPath.row];
-            BOOL approved = [self.approvedSubnetRoutes containsObject:cidr];
-            NSString *statusText = self.hasStatus ? TDLoc(approved ? @"subnet.approved" : @"subnet.pending") : @"";
-            UITableViewCell *cell = TDValueCell(cidr, statusText, YES, NO);
+            BOOL pending = self.hasStatus && ![self.approvedSubnetRoutes containsObject:cidr];
+            UITableViewCell *cell = TDValueCell(cidr, pending ? TDLoc(@"subnet.pending") : @"", YES, NO);
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightRegular];
             cell.detailTextLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-            cell.detailTextLabel.textColor = approved ? [UIColor systemGreenColor] : [UIColor systemOrangeColor];
+            cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
             cell.imageView.image = [UIImage systemImageNamed:@"point.topleft.down.curvedto.point.bottomright.up"];
-            cell.imageView.tintColor = (self.hasStatus && !approved) ? [UIColor systemOrangeColor] : [UIColor systemTealColor];
+            cell.imageView.tintColor = pending ? [UIColor systemOrangeColor] : [UIColor systemTealColor];
             return cell;
         }
         return TDActionCell(TDLoc(@"setting.add_subnet"), [UIColor systemBlueColor], editable, @"plus.circle");

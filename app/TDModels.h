@@ -23,6 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *lastSeenISO;
 @property (nonatomic, copy, nullable) NSString *keyExpiryISO;
 @property (nonatomic, copy) NSArray<NSString *> *primaryRoutes;
+@property (nonatomic, copy) NSArray<NSString *> *allowedIPs;
 @property (nonatomic, copy) NSArray<NSString *> *tags;
 
 - (NSString *)displayName;

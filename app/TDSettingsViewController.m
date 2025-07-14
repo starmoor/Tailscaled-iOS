@@ -69,6 +69,8 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 @property (nonatomic, copy) NSString *tailscaleVersion;
 @property (nonatomic, copy) NSString *effectiveHostname;
 @property (nonatomic, copy, nullable) NSString *activeExitNodeName;
+@property (nonatomic, copy) NSSet<NSString *> *approvedSubnetRoutes;
+@property (nonatomic, assign) BOOL hasStatus;
 @end
 
 @implementation TDSettingsViewController
@@ -217,6 +219,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 
         if (!self.daemonRunning) {
             self.prefs = nil; self.profiles = @[]; self.currentProfileID = nil; self.activeExitNodeName = nil;
+            self.approvedSubnetRoutes = [NSSet set]; self.hasStatus = NO;
         } else {
             if (!prefsErr && fetchedPrefs) self.prefs = fetchedPrefs;
             if (!profilesErr) { self.profiles = fetchedProfiles ?: @[]; self.currentProfileID = fetchedCurrentID; }
@@ -225,6 +228,11 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
                 if (fetchedStatus.selfPeer.hostName.length > 0) self.effectiveHostname = fetchedStatus.selfPeer.hostName;
                 else if (fetchedStatus.selfPeer.displayName.length > 0) self.effectiveHostname = fetchedStatus.selfPeer.displayName;
                 self.activeExitNodeName = fetchedStatus.activeExitNodeName;
+                NSMutableSet<NSString *> *approved = [NSMutableSet set];
+                if (fetchedStatus.selfPeer.primaryRoutes) [approved addObjectsFromArray:fetchedStatus.selfPeer.primaryRoutes];
+                if (fetchedStatus.selfPeer.allowedIPs) [approved addObjectsFromArray:fetchedStatus.selfPeer.allowedIPs];
+                self.approvedSubnetRoutes = approved;
+                self.hasStatus = (fetchedStatus.selfPeer != nil);
             }
         }
         [self.refreshControl endRefreshing];
@@ -246,14 +254,13 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == TDSettingsSectionRouting) return TDLoc(@"setting.dns_disabled_footer");
-    if (section == TDSettingsSectionSubnets) return TDLoc(@"section.subnets_footer");
     return nil;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case TDSettingsSectionRouting: return 4;
-        case TDSettingsSectionSubnets: return 1 + (NSInteger)[self.prefs subnetRoutesOnly].count + 1;
+        case TDSettingsSectionRouting: return 5;
+        case TDSettingsSectionSubnets: return (NSInteger)[self.prefs subnetRoutesOnly].count + 1;
         case TDSettingsSectionDaemon: return 5;
         case TDSettingsSectionAccounts: return (NSInteger)self.profiles.count + 2;
         case TDSettingsSectionPreferences: return 5;
@@ -288,6 +295,10 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
                                         isOn:self.prefs.isAdvertisingExitNode enabled:editable tag:TDSwitchTagAdvertiseExit];
         }
         if (indexPath.row == 2) {
+            return [self switchCellWithTitle:TDLoc(@"setting.accept_routes") subtitle:TDLoc(@"setting.accept_routes_sub")
+                                        isOn:self.prefs.routeAll enabled:editable tag:TDSwitchTagAcceptRoutes];
+        }
+        if (indexPath.row == 3) {
             return [self switchCellWithTitle:TDLoc(@"setting.shields_up") subtitle:TDLoc(@"setting.shields_up_sub")
                                         isOn:self.prefs.shieldsUp enabled:editable tag:TDSwitchTagShieldsUp];
         }
@@ -296,17 +307,18 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
     }
 
     if (indexPath.section == TDSettingsSectionSubnets) {
-        if (indexPath.row == 0) {
-            return [self switchCellWithTitle:TDLoc(@"setting.accept_routes") subtitle:TDLoc(@"setting.accept_routes_sub")
-                                        isOn:self.prefs.routeAll enabled:editable tag:TDSwitchTagAcceptRoutes];
-        }
         NSArray<NSString *> *subnets = [self.prefs subnetRoutesOnly] ?: @[];
-        NSInteger subnetIdx = indexPath.row - 1;
-        if (subnetIdx < (NSInteger)subnets.count) {
-            UITableViewCell *cell = TDActionCell(subnets[subnetIdx], [UIColor labelColor], YES, @"point.topleft.down.curvedto.point.bottomright.up");
+        if (indexPath.row < (NSInteger)subnets.count) {
+            NSString *cidr = subnets[indexPath.row];
+            BOOL approved = [self.approvedSubnetRoutes containsObject:cidr];
+            NSString *statusText = self.hasStatus ? TDLoc(approved ? @"subnet.approved" : @"subnet.pending") : @"";
+            UITableViewCell *cell = TDValueCell(cidr, statusText, YES, NO);
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightRegular];
-            cell.imageView.tintColor = [UIColor systemTealColor];
+            cell.detailTextLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+            cell.detailTextLabel.textColor = approved ? [UIColor systemGreenColor] : [UIColor systemOrangeColor];
+            cell.imageView.image = [UIImage systemImageNamed:@"point.topleft.down.curvedto.point.bottomright.up"];
+            cell.imageView.tintColor = (self.hasStatus && !approved) ? [UIColor systemOrangeColor] : [UIColor systemTealColor];
             return cell;
         }
         return TDActionCell(TDLoc(@"setting.add_subnet"), [UIColor systemBlueColor], editable, @"plus.circle");
@@ -390,7 +402,7 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == TDSettingsSectionSubnets) {
-        return [self canEditPrefs] && indexPath.row >= 1 && indexPath.row <= (NSInteger)[self.prefs subnetRoutesOnly].count;
+        return [self canEditPrefs] && indexPath.row < (NSInteger)[self.prefs subnetRoutesOnly].count;
     }
     if (indexPath.section == TDSettingsSectionAccounts && indexPath.row < (NSInteger)self.profiles.count) {
         return ![self.profiles[indexPath.row].profileID isEqualToString:self.currentProfileID];
@@ -403,9 +415,8 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
     if (indexPath.section == TDSettingsSectionSubnets) {
         if (![self canEditPrefs]) return;
         NSMutableArray<NSString *> *subnets = [[self.prefs subnetRoutesOnly] mutableCopy];
-        NSInteger subnetIdx = indexPath.row - 1;
-        if (subnetIdx >= 0 && subnetIdx < (NSInteger)subnets.count) {
-            [subnets removeObjectAtIndex:(NSUInteger)subnetIdx];
+        if (indexPath.row >= 0 && indexPath.row < (NSInteger)subnets.count) {
+            [subnets removeObjectAtIndex:(NSUInteger)indexPath.row];
             [self updateAdvertiseRoutesWithExitNode:self.prefs.isAdvertisingExitNode subnets:subnets];
         }
     } else if (indexPath.section == TDSettingsSectionAccounts) {
@@ -464,14 +475,14 @@ static UITableViewCell *TDActionCell(NSString *title, UIColor *color, BOOL enabl
 
     if (indexPath.section == TDSettingsSectionRouting) {
         if (indexPath.row == 0) [self.navigationController pushViewController:[TDExitNodeViewController new] animated:YES];
-        else if (indexPath.row == 3 && [self canEditPrefs]) {
+        else if (indexPath.row == 4 && [self canEditPrefs]) {
             [TDSettingsDialogs presentHostnameEditorFrom:self currentHostname:self.prefs.hostname effectiveHostname:self.effectiveHostname onSave:^(NSString *hostname) {
                 [weakSelf patchPrefs:@{@"Hostname": hostname, @"HostnameSet": @YES}];
             }];
         }
         return;
     }
-    if (indexPath.section == TDSettingsSectionSubnets && indexPath.row == 1 + (NSInteger)[self.prefs subnetRoutesOnly].count) {
+    if (indexPath.section == TDSettingsSectionSubnets && indexPath.row == (NSInteger)[self.prefs subnetRoutesOnly].count) {
         if (![self canEditPrefs]) return;
         [TDSettingsDialogs presentSubnetPickerFrom:self onAddCIDR:^(NSString *cidr) {
             __strong typeof(weakSelf) self = weakSelf;

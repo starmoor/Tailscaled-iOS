@@ -75,6 +75,14 @@ static long long TDI64(id val) {
     }
     p.primaryRoutes = routes;
 
+    NSMutableArray<NSString *> *allowed = [NSMutableArray array];
+    if ([dict[@"AllowedIPs"] isKindOfClass:[NSArray class]]) {
+        for (id r in dict[@"AllowedIPs"]) {
+            if ([r isKindOfClass:[NSString class]]) [allowed addObject:r];
+        }
+    }
+    p.allowedIPs = allowed;
+
     NSMutableArray<NSString *> *tags = [NSMutableArray array];
     if ([dict[@"Tags"] isKindOfClass:[NSArray class]]) {
         for (id t in dict[@"Tags"]) {

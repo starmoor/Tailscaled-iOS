@@ -4,7 +4,8 @@
 #   make SDK=/path/to/iPhoneOS.sdk
 
 SDK           ?= $(HOME)/theos/sdks/iPhoneOS16.5.sdk
-IOS_MIN       ?= 15.0
+IOS_MIN       ?= 12.0
+APP_IOS_MIN   ?= 15.0
 ARCH          ?= arm64
 IOS_CC        ?= /usr/bin/clang
 GO            ?= go
@@ -142,7 +143,7 @@ $(HELPER_BIN): $(HELPER_SRCS) $(HELPER_HDRS) | $(BUILD_DIR)
 $(APP_BIN): $(APP_SRCS) $(APP_HDRS) app/Info.plist | $(BUILD_DIR)
 	@echo "[*] Building TailDesk.app (iOS $(ARCH))..."
 	@mkdir -p "$(APP_DIR)"
-	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(IOS_MIN) \
+	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(APP_IOS_MIN) \
 		-fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter \
 		-framework Foundation -framework UIKit -framework CoreGraphics -framework CoreImage -framework QuartzCore -framework UniformTypeIdentifiers \
 		$(APP_SRCS) -o "$@"

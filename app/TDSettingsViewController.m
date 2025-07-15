@@ -530,7 +530,14 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     UISheetPresentationController *sheet = nav.sheetPresentationController;
     if (sheet) {
-        sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent];
+        if (@available(iOS 16.0, *)) {
+            UISheetPresentationControllerDetent *compact = [UISheetPresentationControllerDetent customDetentWithIdentifier:@"cidrCompact" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> ctx) {
+                return 190.0;
+            }];
+            sheet.detents = @[compact];
+        } else {
+            sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent];
+        }
         sheet.prefersGrabberVisible = YES;
     }
     [self presentViewController:nav animated:YES completion:nil];

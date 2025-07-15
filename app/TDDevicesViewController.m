@@ -86,7 +86,7 @@
 }
 
 - (NSString *)pingSummaryText {
-    if (self.pingHistory.count == 0) return @"—";
+    if (self.pingHistory.count == 0) return TDLoc(@"ping.probing");
     NSInteger okCount = 0;
     double sum = 0.0, minMs = 1e9, latest = -1.0;
     for (TDPingResult *r in self.pingHistory) {
@@ -117,6 +117,10 @@
     return @"";
 }
 
+- (void)onConnTypeInfoTapped {
+    [TDUI presentInfoTitle:TDLoc(@"field.conn_type") message:TDLoc(@"field.conn_type_info") from:self];
+}
+
 - (void)onCopyPeerField:(UIButton *)sender {
     NSString *val = [self copyablePeerFieldAtTag:sender.tag];
     if (val.length > 0) {
@@ -141,6 +145,7 @@
     if (section == 1) return 4;
     if (section == 2) return 2;
     if (section == 3) return 2;
+    if (self.pingHistory.count == 0 && !self.pinging) return 1;
     return 2 + (NSInteger)MIN(self.pingHistory.count, (NSUInteger)8);
 }
 
@@ -184,6 +189,13 @@
             } else {
                 cell.detailTextLabel.text = TDLoc(@"field.idle");
             }
+            UIButton *infoBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+            UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightRegular];
+            [infoBtn setImage:[UIImage systemImageNamed:@"info.circle" withConfiguration:cfg] forState:UIControlStateNormal];
+            infoBtn.tintColor = [UIColor secondaryLabelColor];
+            infoBtn.frame = CGRectMake(0, 0, 28, 28);
+            [infoBtn addTarget:self action:@selector(onConnTypeInfoTapped) forControlEvents:UIControlEventTouchUpInside];
+            cell.accessoryView = infoBtn;
         } else if (indexPath.row == 1) {
             cell.textLabel.text = TDLoc(@"field.last_seen");
             if (self.peer.online) {
@@ -198,7 +210,11 @@
                                          [TDFormatters formatBytes:self.peer.txBytes]];
         } else {
             cell.textLabel.text = TDLoc(@"field.key_expiry");
-            cell.detailTextLabel.text = [TDFormatters formatRelativeISO:self.peer.keyExpiryISO];
+            if (self.peer.keyExpiryISO.length == 0 || [self.peer.keyExpiryISO hasPrefix:@"0001-01-01"]) {
+                cell.detailTextLabel.text = TDLoc(@"field.key_never");
+            } else {
+                cell.detailTextLabel.text = [TDFormatters formatRelativeISO:self.peer.keyExpiryISO];
+            }
         }
         return cell;
     }
@@ -209,7 +225,12 @@
             cell.textLabel.text = TDLoc(@"field.routes");
             NSMutableArray *list = [self.peer.primaryRoutes mutableCopy];
             if (self.peer.exitNodeOption) [list insertObject:@"Exit Node" atIndex:0];
-            cell.detailTextLabel.text = list.count > 0 ? [list componentsJoinedByString:@", "] : @"—";
+            if (list.count > 0) {
+                cell.detailTextLabel.text = [list componentsJoinedByString:@", "];
+            } else {
+                cell.detailTextLabel.text = TDLoc(@"field.none");
+                cell.detailTextLabel.textColor = [UIColor tertiaryLabelColor];
+            }
             if (self.peer.primaryRoutes.count > 0) {
                 cell.accessoryView = [TDUI copyAccessoryWithTarget:self action:@selector(onCopyPeerField:) tag:100];
             } else {
@@ -218,7 +239,12 @@
         } else {
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.textLabel.text = TDLoc(@"field.tags");
-            cell.detailTextLabel.text = self.peer.tags.count > 0 ? [self.peer.tags componentsJoinedByString:@", "] : @"—";
+            if (self.peer.tags.count > 0) {
+                cell.detailTextLabel.text = [self.peer.tags componentsJoinedByString:@", "];
+            } else {
+                cell.detailTextLabel.text = TDLoc(@"field.none");
+                cell.detailTextLabel.textColor = [UIColor tertiaryLabelColor];
+            }
         }
         return cell;
     }

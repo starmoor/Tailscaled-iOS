@@ -165,13 +165,14 @@ chmod 0755 "$STAGE/DEBIAN/postinst"
 
 cat > "$STAGE/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
-set -e
 PREFIX="__PREFIX__"
 LABEL="com.starmoor.tailscale-ios"
 PLIST="${PREFIX}/Library/LaunchDaemons/${LABEL}.plist"
-if [ "$1" = "remove" ] || [ "$1" = "upgrade" ]; then
-    launchctl bootout "system/${LABEL}" 2>/dev/null || launchctl bootout system "$PLIST" 2>/dev/null || true
-fi
+case "$1" in
+    remove|upgrade|deconfigure)
+        launchctl bootout "system/${LABEL}" 2>/dev/null || launchctl bootout system "$PLIST" 2>/dev/null || true
+        ;;
+esac
 exit 0
 EOF
 replace_prefix "$STAGE/DEBIAN/prerm"
@@ -179,19 +180,38 @@ chmod 0755 "$STAGE/DEBIAN/prerm"
 
 cat > "$STAGE/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
-set -e
 PREFIX="__PREFIX__"
 APP="${PREFIX}/Applications/TailDesk.app"
-if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
-    uicache -u "$APP" >/dev/null 2>&1 || true
-fi
-if [ "$1" = "purge" ]; then
-    rm -f "${PREFIX}/var/run/tailscaled.sock" \
-          "${PREFIX}/var/log/tailscale-ios.log" \
-          "${PREFIX}/var/log/tailscale-route-guard.log" \
-          "${PREFIX}/etc/tailscale-ios.env"
-    rm -rf "${PREFIX}/var/lib/tailscale"
-fi
+BUNDLE_ID="com.starmoor.taildesk"
+case "$1" in
+    remove|purge)
+        uicache -u "$APP" >/dev/null 2>&1 || true
+
+        rm -f "${PREFIX}/var/run/tailscaled.sock" \
+              "${PREFIX}/var/log/tailscale-ios.log" \
+              "${PREFIX}/var/log/tailscale-ios.log.trim."* \
+              "${PREFIX}/var/log/tailscale-route-guard.log" \
+              "${PREFIX}/var/log/tailscale-route-guard.log.trim."* \
+              "${PREFIX}/etc/tailscale-ios.env" \
+              "${PREFIX}/etc/.tailscale-ios.env."* \
+              "${PREFIX}/etc/taildesk.env" 2>/dev/null || true
+        rm -rf "${PREFIX}/var/lib/tailscale" \
+               "${PREFIX}/tmp/taildrop-inbox" \
+               /tmp/taildrop-inbox \
+               /rootfs/tmp/taildrop-inbox 2>/dev/null || true
+
+        for base in "${PREFIX}/var/mobile/Library" "/var/mobile/Library" "/rootfs/var/mobile/Library"; do
+            [ -d "$base" ] || continue
+            rm -f "${base}/Preferences/${BUNDLE_ID}.plist" \
+                  "${base}/Cookies/${BUNDLE_ID}.binarycookies" 2>/dev/null || true
+            rm -rf "${base}/Caches/${BUNDLE_ID}" \
+                   "${base}/HTTPStorages/${BUNDLE_ID}" \
+                   "${base}/Saved Application State/${BUNDLE_ID}.savedState" \
+                   "${base}/SplashBoard/Snapshots/${BUNDLE_ID}" \
+                   "${base}/WebKit/${BUNDLE_ID}" 2>/dev/null || true
+        done
+        ;;
+esac
 exit 0
 EOF
 replace_prefix "$STAGE/DEBIAN/postrm"

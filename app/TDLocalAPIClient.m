@@ -180,6 +180,17 @@ static NSData *TDDecodeChunked(NSData *raw) {
     }];
 }
 
+- (void)fetchDERPMap:(void (^)(NSDictionary * _Nullable derpMap, NSError * _Nullable error))completion {
+    [self directRequestMethod:@"GET" path:@"/localapi/v0/derpmap" timeout:5 completion:^(NSInteger code, NSData *data, NSError *error) {
+        if (error || !data) {
+            completion(nil, error);
+            return;
+        }
+        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        completion([obj isKindOfClass:[NSDictionary class]] ? obj : nil, nil);
+    }];
+}
+
 - (void)pingIP:(NSString *)ip completion:(void (^)(TDPingResult * _Nullable result, NSError * _Nullable error))completion {
     NSString *encoded = [ip stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
     NSString *path = [NSString stringWithFormat:@"/localapi/v0/ping?ip=%@&type=disco", encoded ?: ip];

@@ -3,6 +3,7 @@
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
 #import "TDModels.h"
+#import "TDNetcheckViewController.h"
 #import "TDTaildropViewController.h"
 
 typedef NS_ENUM(NSInteger, TDOverviewSection) {
@@ -480,7 +481,7 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
         case TDOverviewSectionHealth:
             return (NSInteger)self.status.health.count;
         case TDOverviewSectionActions:
-            return self.daemonReachable ? 4 : 1;
+            return self.daemonReachable ? 5 : 1;
     }
     return 0;
 }
@@ -582,11 +583,16 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
     } else if (indexPath.row == 1) {
+        cell.textLabel.text = TDLoc(@"netcheck.title");
+        cell.imageView.image = [UIImage systemImageNamed:@"antenna.radiowaves.left.and.right"];
+        cell.imageView.tintColor = [UIColor systemBlueColor];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+    } else if (indexPath.row == 2) {
         cell.textLabel.text = TDLoc(@"action.route_check");
         cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
         cell.imageView.image = [UIImage systemImageNamed:@"arrow.triangle.branch"];
         cell.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
-    } else if (indexPath.row == 2) {
+    } else if (indexPath.row == 3) {
         cell.textLabel.text = TDLoc(@"action.restart_daemon");
         cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor labelColor];
         cell.imageView.image = [UIImage systemImageNamed:@"arrow.clockwise"];
@@ -669,10 +675,15 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
             [self.navigationController pushViewController:inbox animated:YES];
             return;
         }
+        if (self.daemonReachable && indexPath.row == 1) {
+            TDNetcheckViewController *nc = [TDNetcheckViewController new];
+            [self.navigationController pushViewController:nc animated:YES];
+            return;
+        }
         if (self.pendingAction != TDPendingNone) return;
         if (!self.daemonReachable) {
             [self runDaemonAction:@"start"];
-        } else if (indexPath.row == 1) {
+        } else if (indexPath.row == 2) {
             [[TDHelperClient shared] routeCheck:^(BOOL ok, NSString *output) {
                 if (ok) {
                     NSString *msg = output.length > 0 ? output : TDLoc(@"toast.routes_ok");
@@ -681,7 +692,7 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
                     [TDUI presentError:output.length > 0 ? output : @"route-check failed" from:self];
                 }
             }];
-        } else if (indexPath.row == 2) {
+        } else if (indexPath.row == 3) {
             [self runDaemonAction:@"restart"];
         } else {
             UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"alert.stop_daemon_title")

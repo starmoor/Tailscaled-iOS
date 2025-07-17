@@ -37,6 +37,8 @@ NS_ASSUME_NONNULL_BEGIN
                         toPath:(NSString *)destPath
                     completion:(void (^)(BOOL ok, NSString * _Nullable err))completion;
 
+- (void)runNetcheck:(void (^)(NSDictionary * _Nullable report, NSError * _Nullable error))completion;
+
 @end
 
 NS_ASSUME_NONNULL_END

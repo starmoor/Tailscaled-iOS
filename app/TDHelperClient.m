@@ -264,4 +264,26 @@ static NSData *TDReadAllFD(int fd) {
     }];
 }
 
+- (void)runNetcheck:(void (^)(NSDictionary * _Nullable report, NSError * _Nullable error))completion {
+    [self runArgs:@[@"netcheck"] stdin:nil completion:^(TDHelperResult *res) {
+        if (res.exitCode != 0 || res.stdoutString.length == 0) {
+            NSError *err = [NSError errorWithDomain:@"TailDeskNetcheck"
+                                               code:res.exitCode
+                                           userInfo:@{NSLocalizedDescriptionKey: res.stderrString.length > 0 ? res.stderrString : @"netcheck failed"}];
+            completion(nil, err);
+            return;
+        }
+        NSRange brace = [res.stdoutString rangeOfString:@"{"];
+        NSString *jsonStr = (brace.location != NSNotFound) ? [res.stdoutString substringFromIndex:brace.location] : res.stdoutString;
+        NSData *data = [jsonStr dataUsingEncoding:NSUTF8StringEncoding];
+        NSError *jErr = nil;
+        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jErr];
+        if (![obj isKindOfClass:[NSDictionary class]]) {
+            completion(nil, jErr ?: [NSError errorWithDomain:@"TailDeskNetcheck" code:-1 userInfo:@{NSLocalizedDescriptionKey: @"Invalid JSON"}]);
+            return;
+        }
+        completion(obj, nil);
+    }];
+}
+
 @end

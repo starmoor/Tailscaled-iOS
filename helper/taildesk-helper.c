@@ -719,9 +719,37 @@ static int cmd_file_get(const char *jbroot, const char *escaped_name, const char
     return 0;
 }
 
+static int cmd_netcheck(const char *jbroot) {
+    char cli[PATH_MAX];
+    char sock_arg[PATH_MAX + 16];
+    snprintf(cli, sizeof(cli), "%s/usr/libexec/tailscale-ios/tailscale", jbroot);
+    snprintf(sock_arg, sizeof(sock_arg), "--socket=%s/var/run/tailscaled.sock", jbroot);
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("fork");
+        return 127;
+    }
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        char *argv[] = {cli, sock_arg, "netcheck", "--format=json", NULL};
+        execv(cli, argv);
+        _exit(127);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return 127;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: taildesk-helper <daemon|route-check|set-port|get-info|read-log|clear-log|localapi|file-put|file-get> ...\n");
+        fprintf(stderr, "Usage: taildesk-helper <daemon|route-check|set-port|get-info|read-log|clear-log|localapi|file-put|file-get|netcheck> ...\n");
         return 2;
     }
 
@@ -766,6 +794,9 @@ int main(int argc, char **argv) {
     }
     if (strcmp(cmd, "file-get") == 0 && argc >= 4) {
         return cmd_file_get(jbroot, argv[2], argv[3], caller_uid, caller_gid);
+    }
+    if (strcmp(cmd, "netcheck") == 0) {
+        return cmd_netcheck(jbroot);
     }
 
     fprintf(stderr, "invalid arguments\n");

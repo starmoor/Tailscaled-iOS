@@ -10,6 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 /* Direct Unix socket calls (fast, zero-fork, PermitRead) */
 - (void)fetchStatus:(void (^)(TDStatus * _Nullable status, NSError * _Nullable error))completion;
 - (void)fetchPrefs:(void (^)(TDPrefs * _Nullable prefs, NSError * _Nullable error))completion;
+- (void)fetchDERPMap:(void (^)(NSDictionary * _Nullable derpMap, NSError * _Nullable error))completion;
 - (void)pingIP:(NSString *)ip completion:(void (^)(TDPingResult * _Nullable result, NSError * _Nullable error))completion;
 
 /* Privileged LocalAPI calls routed via setuid-root taildesk-helper (PermitWrite) */

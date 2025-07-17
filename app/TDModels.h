@@ -52,6 +52,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *hostname;
 @property (nonatomic, copy) NSArray<NSString *> *advertiseRoutes;
 @property (nonatomic, copy) NSString *exitNodeID;
+@property (nonatomic, assign) BOOL exitNodeAllowLANAccess;
 
 - (BOOL)isAdvertisingExitNode;
 - (NSArray<NSString *> *)subnetRoutesOnly;

@@ -1,5 +1,6 @@
 #import "TDSettingsViewController.h"
 #import "TDCIDRInputViewController.h"
+#import "TDExitNodeViewController.h"
 #import "TDHelperClient.h"
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
@@ -29,6 +30,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 @property (nonatomic, assign) NSInteger configuredPort;
 @property (nonatomic, copy) NSString *tailscaleVersion;
 @property (nonatomic, copy) NSString *effectiveHostname;
+@property (nonatomic, copy, nullable) NSString *activeExitNodeName;
 @property (nonatomic, assign) BOOL checkingUpdate;
 @end
 
@@ -88,6 +90,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
         } else if (status.selfPeer.displayName.length > 0) {
             self.effectiveHostname = status.selfPeer.displayName;
         }
+        self.activeExitNodeName = status.activeExitNodeName;
         dispatch_group_leave(grp);
     }];
 
@@ -129,13 +132,14 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section == TDSettingsSectionRouting) return TDLoc(@"setting.dns_disabled_footer");
     if (section == TDSettingsSectionSubnets) return TDLoc(@"section.subnets_footer");
     return nil;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case TDSettingsSectionRouting: return 3; /* Offer Exit Node, Shields Up, Hostname */
+        case TDSettingsSectionRouting: return 4; /* Global Exit Node, Offer Exit Node, Shields Up, Hostname */
         case TDSettingsSectionSubnets: return 1 + (NSInteger)[self.prefs subnetRoutesOnly].count + 1; /* Accept Routes + CIDRs + Add */
         case TDSettingsSectionDaemon: return 4;
         case TDSettingsSectionAccounts: return (NSInteger)self.profiles.count + 2;
@@ -146,15 +150,25 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section == TDSettingsSectionRouting) {
-        if (indexPath.row == 0 || indexPath.row == 1) {
+        if (indexPath.row == 0) {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+            cell.textLabel.text = TDLoc(@"exitnode.title");
+            cell.detailTextLabel.text = self.activeExitNodeName.length > 0 ? self.activeExitNodeName : TDLoc(@"exitnode.none");
+            if (self.activeExitNodeName.length > 0) {
+                cell.detailTextLabel.textColor = [UIColor systemBlueColor];
+            }
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            return cell;
+        }
+        if (indexPath.row == 1 || indexPath.row == 2) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
             cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
-            BOOL isOn = (indexPath.row == 0) ? self.prefs.isAdvertisingExitNode : self.prefs.shieldsUp;
-            TDSwitchTag tag = (indexPath.row == 0) ? TDSwitchTagAdvertiseExit : TDSwitchTagShieldsUp;
-            cell.textLabel.text = (indexPath.row == 0) ? TDLoc(@"setting.advertise_exit") : TDLoc(@"setting.shields_up");
-            cell.detailTextLabel.text = (indexPath.row == 0) ? TDLoc(@"setting.advertise_exit_sub") : TDLoc(@"setting.shields_up_sub");
+            BOOL isOn = (indexPath.row == 1) ? self.prefs.isAdvertisingExitNode : self.prefs.shieldsUp;
+            TDSwitchTag tag = (indexPath.row == 1) ? TDSwitchTagAdvertiseExit : TDSwitchTagShieldsUp;
+            cell.textLabel.text = (indexPath.row == 1) ? TDLoc(@"setting.advertise_exit") : TDLoc(@"setting.shields_up");
+            cell.detailTextLabel.text = (indexPath.row == 1) ? TDLoc(@"setting.advertise_exit_sub") : TDLoc(@"setting.shields_up_sub");
             cell.accessoryView = [TDUI switchWithInfoAccessoryOn:isOn
                                                          enabled:(self.prefs != nil)
                                                              tag:tag
@@ -404,8 +418,13 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
 
-    if (indexPath.section == TDSettingsSectionRouting && indexPath.row == 2) {
-        [self promptEditHostname];
+    if (indexPath.section == TDSettingsSectionRouting) {
+        if (indexPath.row == 0) {
+            TDExitNodeViewController *vc = [TDExitNodeViewController new];
+            [self.navigationController pushViewController:vc animated:YES];
+        } else if (indexPath.row == 3) {
+            [self promptEditHostname];
+        }
         return;
     }
     if (indexPath.section == TDSettingsSectionSubnets && indexPath.row == 1 + (NSInteger)[self.prefs subnetRoutesOnly].count) {

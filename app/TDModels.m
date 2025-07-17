@@ -177,6 +177,7 @@ static long long TDI64(id val) {
     p.shieldsUp = TDBool(dict[@"ShieldsUp"]);
     p.hostname = TDStr(dict[@"Hostname"]);
     p.exitNodeID = TDStr(dict[@"ExitNodeID"]);
+    p.exitNodeAllowLANAccess = TDBool(dict[@"ExitNodeAllowLANAccess"]);
     NSMutableArray<NSString *> *routes = [NSMutableArray array];
     if ([dict[@"AdvertiseRoutes"] isKindOfClass:[NSArray class]]) {
         for (id r in dict[@"AdvertiseRoutes"]) {

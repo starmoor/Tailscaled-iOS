@@ -118,7 +118,11 @@
 }
 
 - (void)onConnTypeInfoTapped {
-    [TDUI presentInfoTitle:TDLoc(@"field.conn_type") message:TDLoc(@"field.conn_type_info") from:self];
+    if (self.peer.isSelf) {
+        [TDUI presentInfoTitle:TDLoc(@"field.home_derp") message:TDLoc(@"field.home_derp_info") from:self];
+    } else {
+        [TDUI presentInfoTitle:TDLoc(@"field.conn_type") message:TDLoc(@"field.conn_type_info") from:self];
+    }
 }
 
 - (void)onCopyPeerField:(UIButton *)sender {
@@ -179,15 +183,25 @@
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         if (indexPath.row == 0) {
-            cell.textLabel.text = TDLoc(@"field.conn_type");
-            if (self.peer.curAddr.length > 0) {
-                cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ (%@)", TDLoc(@"field.direct"), self.peer.curAddr];
-                cell.detailTextLabel.textColor = [UIColor systemGreenColor];
-            } else if (self.peer.relay.length > 0) {
-                cell.detailTextLabel.text = [NSString stringWithFormat:@"DERP %@", [self.peer.relay uppercaseString]];
-                cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
+            if (self.peer.isSelf) {
+                cell.textLabel.text = TDLoc(@"field.home_derp");
+                if (self.peer.relay.length > 0) {
+                    cell.detailTextLabel.text = [NSString stringWithFormat:@"DERP %@", [self.peer.relay uppercaseString]];
+                    cell.detailTextLabel.textColor = [UIColor systemBlueColor];
+                } else {
+                    cell.detailTextLabel.text = TDLoc(@"field.none");
+                }
             } else {
-                cell.detailTextLabel.text = TDLoc(@"field.idle");
+                cell.textLabel.text = TDLoc(@"field.conn_type");
+                if (self.peer.curAddr.length > 0) {
+                    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ (%@)", TDLoc(@"field.direct"), self.peer.curAddr];
+                    cell.detailTextLabel.textColor = [UIColor systemGreenColor];
+                } else if (self.peer.relay.length > 0) {
+                    cell.detailTextLabel.text = [NSString stringWithFormat:@"DERP %@", [self.peer.relay uppercaseString]];
+                    cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
+                } else {
+                    cell.detailTextLabel.text = TDLoc(@"field.idle");
+                }
             }
             UIButton *infoBtn = [UIButton buttonWithType:UIButtonTypeSystem];
             UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightRegular];
@@ -558,8 +572,11 @@
     cell.textLabel.text = peer.displayName;
     cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
 
-    NSString *conn = peer.curAddr.length > 0 ? TDLoc(@"field.direct")
-                   : (peer.relay.length > 0 ? [NSString stringWithFormat:@"DERP %@", [peer.relay uppercaseString]] : @"");
+    NSString *conn = @"";
+    if (!peer.isSelf) {
+        conn = peer.curAddr.length > 0 ? TDLoc(@"field.direct")
+             : (peer.relay.length > 0 ? [NSString stringWithFormat:@"DERP %@", [peer.relay uppercaseString]] : @"");
+    }
     NSMutableArray<NSString *> *parts = [NSMutableArray array];
     if (peer.ipv4.length > 0) [parts addObject:peer.ipv4];
     if (peer.os.length > 0) [parts addObject:peer.os];

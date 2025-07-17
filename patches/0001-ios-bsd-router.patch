@@ -1,6 +1,8 @@
+diff --git a/wgengine/router/osrouter/router_userspace_bsd.go b/wgengine/router/osrouter/router_userspace_bsd.go
+index 88eda4c..9c69742 100644
 --- a/wgengine/router/osrouter/router_userspace_bsd.go
 +++ b/wgengine/router/osrouter/router_userspace_bsd.go
-@@ -146,7 +146,7 @@ func (r *userspaceBSDRouter) Set(cfg *router.Config) (reterr error) {
+@@ -146,12 +146,26 @@ func (r *userspaceBSDRouter) Set(cfg *router.Config) (reterr error) {
  
  	newRoutes := make(map[netip.Prefix]bool)
  	for _, route := range cfg.Routes {
@@ -9,7 +11,26 @@
  			// Because we added the interface address as a /48 above,
  			// the kernel already created the Tailscale ULA route
  			// implicitly. We mustn't try to add/delete it ourselves.
-@@ -161,7 +161,7 @@ func (r *userspaceBSDRouter) Set(cfg *router.Config) (reterr error) {
+ 			continue
+ 		}
++		if runtime.GOOS == "ios" && route.Bits() == 0 {
++			// Split /0 default routes into two /1 routes on iOS so we don't
++			// collide with the OS default gateway and can cleanly remove them.
++			if route.Addr().Is4() {
++				newRoutes[netip.MustParsePrefix("0.0.0.0/1")] = true
++				newRoutes[netip.MustParsePrefix("128.0.0.0/1")] = true
++				continue
++			}
++			if route.Addr().Is6() {
++				newRoutes[netip.MustParsePrefix("::/1")] = true
++				newRoutes[netip.MustParsePrefix("8000::/1")] = true
++				continue
++			}
++		}
+ 		newRoutes[route] = true
+ 	}
+ 	// Delete any preexisting routes.
+@@ -161,7 +175,7 @@ func (r *userspaceBSDRouter) Set(cfg *router.Config) (reterr error) {
  			nip := net.IP.Mask(net.Mask)
  			nstr := fmt.Sprintf("%v/%d", nip, route.Bits())
  			del := "del"

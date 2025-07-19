@@ -1,0 +1,54 @@
+{
+  "minVersion": "0.1",
+  "class": "DepictionTabView",
+  "tintColor": "#2563EB",
+  "tabs": [
+    {
+      "class": "DepictionStackView",
+      "tabname": "Details",
+      "views": [
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "**TailDesk**\n\nRun Tailscale and Shadowrocket (or any other VPN proxy app) side by side on jailbroken iOS — without fighting over the single system VPN slot.\n\nTailDesk packages a trimmed resident `tailscaled` LaunchDaemon (`v1.106.5`), a native C route watchdog, and a pure UIKit control app. Because `tailscaled` attaches directly to a kernel `utun` interface instead of `NEPacketTunnelProvider`, your Tailnet stays online permanently alongside your proxy app."
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "### Key Features\n\n- **Coexists with VPN Proxy Apps**: Runs directly on kernel `utun` with `AcceptDNS` disabled by default so Shadowrocket Fake-IP DNS and rules keep working untouched\n- **Native UIKit Control Panel**: Manage connection state, devices, live Ping, Subnet Routes, Exit Node (both advertising and global client routing), and multi-account profiles in one lightweight app\n- **Taildrop File & Snippet Transfer**: Send files or text snippets to any Tailnet peer and receive files in the built-in Inbox\n- **Network Diagnostics & Route Guard**: Run `netcheck` (UDP, NAT type, DERP latencies) on-device, while a native C daemon monitors `network_change` events to auto-restore `100.64.0.0/10` routes\n- **Multilingual & Zero-Injection**: Built-in 简体中文, English, and Русский; standalone daemon + app with zero SpringBoard tweak injection"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "### Compatibility\n\n- Supports jailbroken iOS 15 – 17 on arm64 / arm64e devices\n- Both `roothide` (`iphoneos-arm64e`) and `rootless` (`iphoneos-arm64`) packages are provided\n- Login state is stored in `var/lib/tailscale/tailscaled.state` and preserved across upgrades"
+        },
+        {
+          "class": "DepictionTableButtonView",
+          "title": "Project Page (GitHub)",
+          "action": "https://github.com/starmoor/taildesk",
+          "openExternal": true
+        }
+      ]
+    },
+    {
+      "class": "DepictionStackView",
+      "tabname": "Changelog",
+      "views": [
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "### 0.2.0\n\n- Added native UIKit control app (`TailDesk.app`) with Overview, Devices, Settings, and Logs tabs\n- Added Taildrop inbox and peer-to-peer file & text snippet sending\n- Added on-device Network Diagnostics (`netcheck` + DERP latency table)\n- Added Global Exit Node selector with iOS `/1` split-route support and LAN access toggle\n- Added interactive live Ping, Subnet Route CIDR editor, multi-account switching, and QR code login\n- Added 简体中文, English, and Русский localization"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "### 0.1.0\n\n- Initial release: trimmed `tailscaled` LaunchDaemon (`v1.106.5`) and native C route guard for rootless and roothide"
+        }
+      ]
+    }
+  ]
+}

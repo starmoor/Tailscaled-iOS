@@ -98,10 +98,13 @@ Name: TailDesk
 Version: ${VERSION}
 Architecture: ${DEB_ARCH}
 Maintainer: Starmoor
+Author: Starmoor
 Section: Networking
 Depends: ldid, network-cmds
 Conflicts: com.starmoor.tailscale-ios
 Replaces: com.starmoor.tailscale-ios
+Depiction: https://repo.rusti.cc/
+SileoDepiction: https://repo.rusti.cc/ios/depiction/${PKG_ID}/depiction.json?v=1
 Description: Resident Tailscale daemon, route guard, and native control app for jailbroken iOS
  Runs a trimmed tailscaled LaunchDaemon (v1.106.5) directly on a kernel utun
  interface, bypassing the iOS single-NEPacketTunnelProvider VPN slot limit so

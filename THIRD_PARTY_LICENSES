@@ -1,0 +1,10 @@
+# Third-Party Licenses
+
+## Tailscale
+
+TailDesk builds and packages `tailscaled` and `tailscale` from upstream
+[tailscale/tailscale](https://github.com/tailscale/tailscale) (pinned tag `v1.106.5`)
+with minimal iOS compatibility patches in `patches/`.
+
+Tailscale is licensed under the BSD 3-Clause License:
+https://github.com/tailscale/tailscale/blob/main/LICENSE

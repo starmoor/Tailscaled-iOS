@@ -41,6 +41,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) NSInteger onlineCount;
 @property (nonatomic, assign) NSInteger totalCount;
 @property (nonatomic, copy, nullable) NSString *activeExitNodeName;
+@property (nonatomic, copy, nullable) NSString *activeExitNodeID;
 
 + (instancetype)statusFromDict:(NSDictionary *)dict;
 @end

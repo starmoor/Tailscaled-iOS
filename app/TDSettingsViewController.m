@@ -71,6 +71,26 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     [self refreshData];
 }
 
+- (void)scrollToAdvertiseExitNode {
+    if (!self.isViewLoaded) {
+        [self loadViewIfNeeded];
+    }
+    NSIndexPath *ip = [NSIndexPath indexPathForRow:1 inSection:TDSettingsSectionRouting];
+    [self.tableView scrollToRowAtIndexPath:ip atScrollPosition:UITableViewScrollPositionMiddle animated:YES];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:ip];
+        if (!cell) return;
+        UIColor *orig = cell.contentView.backgroundColor;
+        [UIView animateWithDuration:0.2 animations:^{
+            cell.contentView.backgroundColor = [[UIColor systemBlueColor] colorWithAlphaComponent:0.14];
+        } completion:^(BOOL finished) {
+            [UIView animateWithDuration:0.45 delay:0.35 options:0 animations:^{
+                cell.contentView.backgroundColor = orig ?: [UIColor clearColor];
+            } completion:nil];
+        }];
+    });
+}
+
 - (void)refreshData {
     dispatch_group_t grp = dispatch_group_create();
 

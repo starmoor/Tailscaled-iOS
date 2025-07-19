@@ -130,15 +130,22 @@ static long long TDI64(id val) {
     NSDictionary *peerMap = [dict[@"Peer"] isKindOfClass:[NSDictionary class]] ? dict[@"Peer"] : nil;
     NSInteger online = st.selfPeer.online ? 1 : 0;
     NSString *activeExit = nil;
+    NSString *activeExitID = nil;
     if (peerMap) {
         for (id key in peerMap) {
             NSDictionary *pd = peerMap[key];
             if (![pd isKindOfClass:[NSDictionary class]]) continue;
             TDPeer *peer = [TDPeer peerFromDict:pd isSelf:NO userMap:userMap];
             if (peer.online) online++;
-            if (peer.exitNode) activeExit = peer.displayName;
+            if (peer.exitNode) {
+                activeExit = peer.displayName;
+                activeExitID = peer.nodeID;
+            }
             [peers addObject:peer];
         }
+    }
+    if (activeExitID.length == 0 && [dict[@"ExitNodeStatus"] isKindOfClass:[NSDictionary class]]) {
+        activeExitID = TDStr(dict[@"ExitNodeStatus"][@"ID"]);
     }
     [peers sortUsingComparator:^NSComparisonResult(TDPeer *a, TDPeer *b) {
         if (a.online != b.online) return a.online ? NSOrderedAscending : NSOrderedDescending;
@@ -149,6 +156,7 @@ static long long TDI64(id val) {
     st.onlineCount = online;
     st.totalCount = (NSInteger)peers.count + (st.selfPeer ? 1 : 0);
     st.activeExitNodeName = activeExit;
+    st.activeExitNodeID = activeExitID;
     return st;
 }
 

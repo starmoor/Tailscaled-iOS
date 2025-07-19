@@ -1,9 +1,11 @@
 #import "TDOverviewViewController.h"
+#import "TDExitNodeViewController.h"
 #import "TDHelperClient.h"
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
 #import "TDModels.h"
 #import "TDNetcheckViewController.h"
+#import "TDSettingsViewController.h"
 #import "TDTaildropViewController.h"
 
 typedef NS_ENUM(NSInteger, TDOverviewSection) {
@@ -367,17 +369,20 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
         NSString *onlineVal = [NSString stringWithFormat:@"%ld / %ld", (long)self.status.onlineCount, (long)self.status.totalCount];
         [metrics addArrangedSubview:[self metricColumnWithTitle:TDLoc(@"field.online")
                                                           value:onlineVal
-                                                       dotColor:nil]];
+                                                       dotColor:nil
+                                                            tag:0]];
 
         BOOL offering = self.prefs.isAdvertisingExitNode;
         [metrics addArrangedSubview:[self metricColumnWithTitle:TDLoc(@"field.offer_exit_node")
                                                           value:offering ? TDLoc(@"state.active") : TDLoc(@"state.inactive")
-                                                       dotColor:offering ? [UIColor systemGreenColor] : [UIColor systemGray3Color]]];
+                                                       dotColor:offering ? [UIColor systemGreenColor] : [UIColor systemGray3Color]
+                                                            tag:1]];
 
         BOOL usingExit = (self.status.activeExitNodeName.length > 0);
         [metrics addArrangedSubview:[self metricColumnWithTitle:TDLoc(@"field.use_exit_node")
                                                           value:usingExit ? self.status.activeExitNodeName : TDLoc(@"state.unused")
-                                                       dotColor:usingExit ? [UIColor systemBlueColor] : [UIColor systemGray3Color]]];
+                                                       dotColor:usingExit ? [UIColor systemBlueColor] : [UIColor systemGray3Color]
+                                                            tag:2]];
 
         [cs addObjectsFromArray:@[
             [sep.topAnchor constraintEqualToAnchor:subLbl.bottomAnchor constant:14],
@@ -397,35 +402,55 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     return cell;
 }
 
-- (UIView *)metricColumnWithTitle:(NSString *)title value:(NSString *)value dotColor:(nullable UIColor *)dotColor {
-    UIView *col = [UIView new];
+- (UIView *)metricColumnWithTitle:(NSString *)title value:(NSString *)value dotColor:(nullable UIColor *)dotColor tag:(NSInteger)tag {
+    UIControl *col = [UIControl new];
+    col.tag = tag;
+    col.layer.cornerRadius = 8;
+    [col addTarget:self action:@selector(onMetricTouchDown:) forControlEvents:UIControlEventTouchDown];
+    [col addTarget:self action:@selector(onMetricTouchUp:) forControlEvents:(UIControlEventTouchUpOutside | UIControlEventTouchCancel)];
+    [col addTarget:self action:@selector(onMetricTapped:) forControlEvents:UIControlEventTouchUpInside];
 
     UILabel *tLbl = [UILabel new];
     tLbl.text = title;
     tLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
     tLbl.textColor = [UIColor secondaryLabelColor];
     tLbl.lineBreakMode = NSLineBreakByTruncatingTail;
+    tLbl.userInteractionEnabled = NO;
     tLbl.translatesAutoresizingMaskIntoConstraints = NO;
     [col addSubview:tLbl];
+
+    UIImageSymbolConfiguration *chCfg = [UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightSemibold];
+    UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:chCfg]];
+    chev.tintColor = [UIColor tertiaryLabelColor];
+    chev.userInteractionEnabled = NO;
+    chev.translatesAutoresizingMaskIntoConstraints = NO;
+    [col addSubview:chev];
 
     UILabel *vLbl = [UILabel new];
     vLbl.text = value;
     vLbl.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
     vLbl.textColor = [UIColor labelColor];
     vLbl.lineBreakMode = NSLineBreakByTruncatingTail;
+    vLbl.userInteractionEnabled = NO;
     vLbl.translatesAutoresizingMaskIntoConstraints = NO;
     [col addSubview:vLbl];
+
+    [tLbl setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [chev setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
 
     if (dotColor) {
         UIView *d = [UIView new];
         d.backgroundColor = dotColor;
         d.layer.cornerRadius = 3.5;
+        d.userInteractionEnabled = NO;
         d.translatesAutoresizingMaskIntoConstraints = NO;
         [col addSubview:d];
         [NSLayoutConstraint activateConstraints:@[
-            [tLbl.topAnchor constraintEqualToAnchor:col.topAnchor],
+            [tLbl.topAnchor constraintEqualToAnchor:col.topAnchor constant:2],
             [tLbl.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
-            [tLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
+            [chev.leadingAnchor constraintEqualToAnchor:tLbl.trailingAnchor constant:2],
+            [chev.centerYAnchor constraintEqualToAnchor:tLbl.centerYAnchor],
+            [chev.trailingAnchor constraintLessThanOrEqualToAnchor:col.trailingAnchor],
             [d.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
             [d.centerYAnchor constraintEqualToAnchor:vLbl.centerYAnchor],
             [d.widthAnchor constraintEqualToConstant:7],
@@ -433,20 +458,55 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
             [vLbl.topAnchor constraintEqualToAnchor:tLbl.bottomAnchor constant:4],
             [vLbl.leadingAnchor constraintEqualToAnchor:d.trailingAnchor constant:5],
             [vLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
-            [vLbl.bottomAnchor constraintEqualToAnchor:col.bottomAnchor],
+            [vLbl.bottomAnchor constraintEqualToAnchor:col.bottomAnchor constant:-2],
         ]];
     } else {
         [NSLayoutConstraint activateConstraints:@[
-            [tLbl.topAnchor constraintEqualToAnchor:col.topAnchor],
+            [tLbl.topAnchor constraintEqualToAnchor:col.topAnchor constant:2],
             [tLbl.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
-            [tLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
+            [chev.leadingAnchor constraintEqualToAnchor:tLbl.trailingAnchor constant:2],
+            [chev.centerYAnchor constraintEqualToAnchor:tLbl.centerYAnchor],
+            [chev.trailingAnchor constraintLessThanOrEqualToAnchor:col.trailingAnchor],
             [vLbl.topAnchor constraintEqualToAnchor:tLbl.bottomAnchor constant:4],
             [vLbl.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
             [vLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
-            [vLbl.bottomAnchor constraintEqualToAnchor:col.bottomAnchor],
+            [vLbl.bottomAnchor constraintEqualToAnchor:col.bottomAnchor constant:-2],
         ]];
     }
     return col;
+}
+
+- (void)onMetricTouchDown:(UIControl *)sender {
+    sender.alpha = 0.45;
+}
+
+- (void)onMetricTouchUp:(UIControl *)sender {
+    [UIView animateWithDuration:0.15 animations:^{
+        sender.alpha = 1.0;
+    }];
+}
+
+- (void)onMetricTapped:(UIControl *)sender {
+    [self onMetricTouchUp:sender];
+    if (sender.tag == 0) {
+        self.tabBarController.selectedIndex = 1;
+    } else if (sender.tag == 1) {
+        self.tabBarController.selectedIndex = 2;
+        if (self.tabBarController.viewControllers.count > 2) {
+            UIViewController *vc = self.tabBarController.viewControllers[2];
+            if ([vc isKindOfClass:[UINavigationController class]]) {
+                UINavigationController *nav = (UINavigationController *)vc;
+                [nav popToRootViewControllerAnimated:NO];
+                UIViewController *root = nav.viewControllers.firstObject;
+                if ([root isKindOfClass:[TDSettingsViewController class]]) {
+                    [(TDSettingsViewController *)root scrollToAdvertiseExitNode];
+                }
+            }
+        }
+    } else if (sender.tag == 2) {
+        TDExitNodeViewController *exitVC = [TDExitNodeViewController new];
+        [self.navigationController pushViewController:exitVC animated:YES];
+    }
 }
 
 #pragma mark - UITableViewDataSource
@@ -583,15 +643,26 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
     } else if (indexPath.row == 1) {
-        cell.textLabel.text = TDLoc(@"netcheck.title");
-        cell.imageView.image = [UIImage systemImageNamed:@"antenna.radiowaves.left.and.right"];
-        cell.imageView.tintColor = [UIColor systemBlueColor];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        UITableViewCell *sub = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        sub.textLabel.text = TDLoc(@"netcheck.title");
+        sub.detailTextLabel.text = TDLoc(@"netcheck.sub");
+        sub.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+        sub.detailTextLabel.font = [UIFont systemFontOfSize:12];
+        sub.imageView.image = [UIImage systemImageNamed:@"antenna.radiowaves.left.and.right"];
+        sub.imageView.tintColor = [UIColor systemBlueColor];
+        sub.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return sub;
     } else if (indexPath.row == 2) {
-        cell.textLabel.text = TDLoc(@"action.route_check");
-        cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
-        cell.imageView.image = [UIImage systemImageNamed:@"arrow.triangle.branch"];
-        cell.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
+        UITableViewCell *sub = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        sub.textLabel.text = TDLoc(@"action.route_check");
+        sub.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
+        sub.detailTextLabel.text = TDLoc(@"action.route_check_sub");
+        sub.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+        sub.detailTextLabel.font = [UIFont systemFontOfSize:12];
+        sub.imageView.image = [UIImage systemImageNamed:@"arrow.triangle.branch"];
+        sub.imageView.tintColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
+        sub.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
+        return sub;
     } else if (indexPath.row == 3) {
         cell.textLabel.text = TDLoc(@"action.restart_daemon");
         cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor labelColor];

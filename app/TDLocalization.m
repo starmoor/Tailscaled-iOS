@@ -86,6 +86,7 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"action.cancel_login": @"取消登录",
                 @"action.admin_console": @"打开 Tailscale Admin",
                 @"action.route_check": @"检测并修复路由",
+                @"action.route_check_sub": @"校验并恢复 iOS 内核 utun 路由表",
                 @"action.start_daemon": @"启动后台服务",
                 @"action.restart_daemon": @"重启后台服务",
                 @"action.stop_daemon": @"停止后台服务",
@@ -148,12 +149,15 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"setting.advertise_exit_info": @"将本机作为 Exit Node 共享给 Tailnet 内的其他设备，使其可通过本机 5G / Wi-Fi 转发流量。首次开启需在 Tailscale Admin 批准。",
                 @"setting.dns_disabled_footer": @"为兼容 iOS 系统 DNS 与 Shadowrocket，已默认禁用 Tailscale AcceptDNS。",
                 @"exitnode.title": @"全局 Exit Node",
+                @"exitnode.switched": @"已切换全局 Exit Node",
+                @"exitnode.cleared": @"已关闭全局 Exit Node",
                 @"exitnode.none": @"不使用",
                 @"exitnode.allow_lan": @"允许访问局域网",
                 @"exitnode.allow_lan_sub": @"启用全局 Exit Node 时保留本地局域网直连",
                 @"exitnode.empty": @"当前 Tailnet 中没有可用的 Exit Node",
                 @"exitnode.footer": @"全局 Exit Node 会接管本机全部出站流量。若同时开启 Shadowrocket，两者可能争抢默认路由，建议二选一；且因 AcceptDNS 已禁用，DNS 仍由系统解析。",
                 @"netcheck.title": @"网络诊断",
+                @"netcheck.sub": @"检测 UDP、NAT 类型与各 DERP 节点延迟",
                 @"netcheck.summary": @"连通性与 NAT",
                 @"netcheck.derp_list": @"DERP 节点延迟",
                 @"netcheck.udp": @"UDP 连通",
@@ -208,6 +212,11 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"toast.routes_ok": @"路由正常",
                 @"toast.saved": @"已保存",
                 @"alert.error": @"操作失败",
+                @"err.daemon_unreachable": @"无法连接守护进程，请确认 tailscaled 已启动。",
+                @"err.timeout": @"请求超时，请检查网络连接后重试。",
+                @"err.exit_conflict": @"使用全局 Exit Node 时不能同时作为 Exit Node 共享网络，请先关闭其中一项。",
+                @"err.not_logged_in": @"尚未登录 Tailscale 账号。",
+                @"err.route_check_failed": @"路由检测或修复失败，请查看路由守护日志。",
                 @"alert.stop_daemon_title": @"停止后台服务？",
                 @"alert.stop_daemon_msg": @"停止后 Tailscale 将完全断开。",
                 @"alert.logout_title": @"退出当前账号？",
@@ -270,6 +279,7 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"action.cancel_login": @"Cancel Login",
                 @"action.admin_console": @"Open Tailscale Admin",
                 @"action.route_check": @"Check & Repair Routes",
+                @"action.route_check_sub": @"Verify and restore iOS kernel utun routes",
                 @"action.start_daemon": @"Start Service",
                 @"action.restart_daemon": @"Restart Service",
                 @"action.stop_daemon": @"Stop Service",
@@ -332,12 +342,15 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"setting.advertise_exit_info": @"Advertises this iPhone as an Exit Node so other Tailnet devices can route internet traffic through it. Requires approval in Tailscale Admin.",
                 @"setting.dns_disabled_footer": @"Tailscale AcceptDNS is disabled by default for iOS and Shadowrocket compatibility.",
                 @"exitnode.title": @"Global Exit Node",
+                @"exitnode.switched": @"Global Exit Node updated",
+                @"exitnode.cleared": @"Global Exit Node disabled",
                 @"exitnode.none": @"None",
                 @"exitnode.allow_lan": @"Allow LAN Access",
                 @"exitnode.allow_lan_sub": @"Keep direct access to local network",
                 @"exitnode.empty": @"No Exit Nodes available in your Tailnet",
                 @"exitnode.footer": @"Routes all outbound traffic through the selected Exit Node. Avoid running alongside Shadowrocket to prevent default-route conflicts. DNS stays on the system resolver since AcceptDNS is disabled.",
                 @"netcheck.title": @"Network Diagnostics",
+                @"netcheck.sub": @"Test UDP, NAT type, and DERP latencies",
                 @"netcheck.summary": @"Connectivity & NAT",
                 @"netcheck.derp_list": @"DERP Region Latencies",
                 @"netcheck.udp": @"UDP",
@@ -392,6 +405,11 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"toast.routes_ok": @"Routes OK",
                 @"toast.saved": @"Saved",
                 @"alert.error": @"Error",
+                @"err.daemon_unreachable": @"Cannot reach tailscaled. Make sure the daemon is running.",
+                @"err.timeout": @"Request timed out. Check your network and try again.",
+                @"err.exit_conflict": @"Cannot advertise as an Exit Node while using a global Exit Node. Disable one first.",
+                @"err.not_logged_in": @"Not signed in to Tailscale.",
+                @"err.route_check_failed": @"Route check or repair failed. See the Route Guard log for details.",
                 @"alert.stop_daemon_title": @"Stop Background Service?",
                 @"alert.stop_daemon_msg": @"Tailscale will disconnect completely.",
                 @"alert.logout_title": @"Log Out?",
@@ -454,6 +472,7 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"action.cancel_login": @"Отменить вход",
                 @"action.admin_console": @"Открыть Tailscale Admin",
                 @"action.route_check": @"Проверить и починить маршруты",
+                @"action.route_check_sub": @"Проверка и восстановление маршрутов utun",
                 @"action.start_daemon": @"Запустить службу",
                 @"action.restart_daemon": @"Перезапустить службу",
                 @"action.stop_daemon": @"Остановить службу",
@@ -516,12 +535,15 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"setting.advertise_exit_info": @"Публикует этот iPhone как Exit Node, чтобы другие устройства Tailnet могли направлять через него трафик. Требуется одобрение в Tailscale Admin.",
                 @"setting.dns_disabled_footer": @"Tailscale AcceptDNS отключён по умолчанию для совместимости с iOS и Shadowrocket.",
                 @"exitnode.title": @"Глобальный Exit Node",
+                @"exitnode.switched": @"Глобальный Exit Node переключён",
+                @"exitnode.cleared": @"Глобальный Exit Node отключён",
                 @"exitnode.none": @"Не выбран",
                 @"exitnode.allow_lan": @"Доступ к локальной сети",
                 @"exitnode.allow_lan_sub": @"Сохранять прямой доступ к LAN",
                 @"exitnode.empty": @"В вашем Tailnet нет доступных Exit Node",
                 @"exitnode.footer": @"Направляет весь исходящий трафик через выбранный Exit Node. Не рекомендуется включать одновременно с Shadowrocket во избежание конфликта маршрутов. DNS остаётся системным (AcceptDNS отключён).",
                 @"netcheck.title": @"Диагностика сети",
+                @"netcheck.sub": @"Проверка UDP, типа NAT и задержки DERP",
                 @"netcheck.summary": @"Подключение и NAT",
                 @"netcheck.derp_list": @"Задержка узлов DERP",
                 @"netcheck.udp": @"UDP",
@@ -576,6 +598,11 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"toast.routes_ok": @"Маршруты в порядке",
                 @"toast.saved": @"Сохранено",
                 @"alert.error": @"Ошибка",
+                @"err.daemon_unreachable": @"Нет связи с tailscaled. Убедитесь, что демон запущен.",
+                @"err.timeout": @"Превышено время ожидания. Проверьте сеть и повторите.",
+                @"err.exit_conflict": @"Нельзя одновременно раздавать и использовать Exit Node. Отключите одно из них.",
+                @"err.not_logged_in": @"Вы не вошли в аккаунт Tailscale.",
+                @"err.route_check_failed": @"Ошибка проверки маршрутов. Подробности в логе Route Guard.",
                 @"alert.stop_daemon_title": @"Остановить фоновую службу?",
                 @"alert.stop_daemon_msg": @"Tailscale будет полностью отключён.",
                 @"alert.logout_title": @"Выйти из аккаунта?",
@@ -720,9 +747,32 @@ static NSString * const kThemeKey = @"TDThemeOption";
     [vc presentViewController:nav animated:YES completion:nil];
 }
 
++ (NSString *)friendlyErrorMessage:(NSString *)raw {
+    if (raw.length == 0) return @"";
+    NSString *low = raw.lowercaseString;
+    NSString *hint = nil;
+    if ([low containsString:@"no such file"] || [low containsString:@"connection refused"] ||
+        [low containsString:@"connect failed"] || [low containsString:@"socket"]) {
+        hint = TDLoc(@"err.daemon_unreachable");
+    } else if ([low containsString:@"timed out"] || [low containsString:@"timeout"]) {
+        hint = TDLoc(@"err.timeout");
+    } else if ([low containsString:@"cannot advertise"] && [low containsString:@"exit node"]) {
+        hint = TDLoc(@"err.exit_conflict");
+    } else if ([low containsString:@"not logged in"] || [low containsString:@"needslogin"]) {
+        hint = TDLoc(@"err.not_logged_in");
+    } else if ([low containsString:@"route-check failed"]) {
+        hint = TDLoc(@"err.route_check_failed");
+    }
+    if (hint.length > 0) {
+        return [NSString stringWithFormat:@"%@\n\n%@", hint, raw];
+    }
+    return raw;
+}
+
 + (void)presentError:(NSString *)message from:(UIViewController *)vc {
+    NSString *display = [self friendlyErrorMessage:message];
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"alert.error")
-                                                                message:message
+                                                                message:display
                                                          preferredStyle:UIAlertControllerStyleAlert];
     [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.confirm") style:UIAlertActionStyleDefault handler:nil]];
     [vc presentViewController:ac animated:YES completion:nil];

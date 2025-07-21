@@ -193,7 +193,9 @@
                 }
             } else {
                 cell.textLabel.text = TDLoc(@"field.conn_type");
-                if (self.peer.curAddr.length > 0) {
+                if (!self.peer.active) {
+                    cell.detailTextLabel.text = TDLoc(@"field.idle");
+                } else if (self.peer.curAddr.length > 0) {
                     cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ (%@)", TDLoc(@"field.direct"), self.peer.curAddr];
                     cell.detailTextLabel.textColor = [UIColor systemGreenColor];
                 } else if (self.peer.relay.length > 0) {
@@ -573,7 +575,7 @@
     cell.textLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
 
     NSString *conn = @"";
-    if (!peer.isSelf) {
+    if (!peer.isSelf && peer.active) {
         conn = peer.curAddr.length > 0 ? TDLoc(@"field.direct")
              : (peer.relay.length > 0 ? [NSString stringWithFormat:@"DERP %@", [peer.relay uppercaseString]] : @"");
     }

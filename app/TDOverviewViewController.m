@@ -515,29 +515,31 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     if (sender.tag == 0) {
         self.tabBarController.selectedIndex = 1;
     } else if (sender.tag == 1) {
-        if (self.prefs.isAdvertisingExitNode) {
-            [self openAdvertiseExitSetting];
-        } else if (self.status.activeExitNodeName.length > 0) {
-            [self openGlobalExitPicker];
-        } else {
-            UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Exit Node"
-                                                                           message:TDLoc(@"exitnode.sheet_msg")
-                                                                    preferredStyle:UIAlertControllerStyleActionSheet];
-            [sheet addAction:[UIAlertAction actionWithTitle:TDLoc(@"exitnode.title")
-                                                      style:UIAlertActionStyleDefault
-                                                    handler:^(UIAlertAction * _Nonnull action) {
-                [self openGlobalExitPicker];
-            }]];
-            [sheet addAction:[UIAlertAction actionWithTitle:TDLoc(@"setting.advertise_exit")
-                                                      style:UIAlertActionStyleDefault
-                                                    handler:^(UIAlertAction * _Nonnull action) {
-                [self openAdvertiseExitSetting];
-            }]];
-            [sheet addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel")
-                                                      style:UIAlertActionStyleCancel
-                                                    handler:nil]];
-            [self presentViewController:sheet animated:YES completion:nil];
+        NSString *globalTitle = TDLoc(@"exitnode.title");
+        if (self.status.activeExitNodeName.length > 0) {
+            globalTitle = [NSString stringWithFormat:@"%@ · %@", globalTitle, self.status.activeExitNodeName];
         }
+        NSString *offerTitle = TDLoc(@"setting.advertise_exit");
+        if (self.prefs.isAdvertisingExitNode) {
+            offerTitle = [NSString stringWithFormat:@"%@ · %@", offerTitle, TDLoc(@"state.active")];
+        }
+        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Exit Node"
+                                                                       message:TDLoc(@"exitnode.sheet_msg")
+                                                                preferredStyle:UIAlertControllerStyleActionSheet];
+        [sheet addAction:[UIAlertAction actionWithTitle:globalTitle
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction * _Nonnull action) {
+            [self openGlobalExitPicker];
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:offerTitle
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction * _Nonnull action) {
+            [self openAdvertiseExitSetting];
+        }]];
+        [sheet addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel")
+                                                  style:UIAlertActionStyleCancel
+                                                handler:nil]];
+        [self presentViewController:sheet animated:YES completion:nil];
     }
 }
 

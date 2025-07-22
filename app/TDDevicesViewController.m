@@ -76,6 +76,16 @@
             entry.ip = targetIP;
             entry.errorMessage = error.localizedDescription ?: @"error";
             entry.isTimeout = YES;
+        } else if (entry.errorMessage.length == 0) {
+            self.peer.active = YES;
+            if (entry.endpoint.length > 0) {
+                self.peer.curAddr = entry.endpoint;
+            } else {
+                self.peer.curAddr = @"";
+                if (entry.derpRegionCode.length > 0) {
+                    self.peer.relay = entry.derpRegionCode;
+                }
+            }
         }
         [self.pingHistory insertObject:entry atIndex:0];
         if (self.pingHistory.count > 30) {

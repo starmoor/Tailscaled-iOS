@@ -2,101 +2,96 @@
 
 [English](#english)
 
-iOS 只允许同时激活一个系统 VPN，开了小火箭（Shadowrocket）或其他代理 App，官方 Tailscale 就只能断开？
+越狱 iOS 上的常驻 Tailscale 守护进程与原生控制 App。
 
-**TailDesk** 将裁剪版 `tailscaled` 作为越狱 iOS 常驻 LaunchDaemon 直接运行在内核 `utun` 接口上，彻底绕开 `NEPacketTunnelProvider` 单 VPN 槽位限制，并附带原生 UIKit 控制面板与 C 语言路由守护进程。你的 Tailnet 可以与代理 App 长期并存、永不互踢。
+iOS 系统只提供一个 `NEPacketTunnelProvider` VPN 槽位，平时开着 Shadowrocket、Surge 这类代理 App 时，官方 Tailscale 就会被顶掉。TailDesk 把裁剪编译的上游 `tailscaled`（当前基线 `v1.106.5`）做成 LaunchDaemon，直接挂在内核 `utun` 接口上，再配一个 C 写的路由守护进程和纯 UIKit 控制面板，让 Tailscale 在后台长期运行而不抢系统 VPN 槽位。
 
-## 核心能力
+## 里面有什么
 
-- **与小火箭等 VPN 代理共存**：守护进程直挂内核 `utun`，默认禁用 `AcceptDNS`，不干扰代理 App 的 Fake-IP DNS 与分流规则。
-- **常驻后台与自动路由兜底**：独立 C 语言 `tailscale-route-guard` 监听系统网络切换事件，网络抖动或代理重启后自动校验并恢复 `100.64.0.0/10` 路由。
-- **原生 UIKit 控制面板**：零网页套壳、零 SpringBoard 注入，覆盖连接开关、设备列表、实时 Disco Ping、多账号切换、二维码登录与实时日志查看。
-- **双向 Exit Node 与子网路由**：支持将 iPhone 作为 Exit Node 共享网络，也支持选择全局 Exit Node 与局域网放行；内置紧凑型 CIDR 子网路由编辑器。
-- **Taildrop 文件与文本互传**：内置收件箱与点对点发送入口，在手机与局域网/公网设备间直接传输文件或文本片段。
-- **本机网络诊断**：直接运行 `netcheck` 检测 UDP 连通性、NAT 类型、公网映射与各 DERP 区域实时延迟。
-- **多语言与主题**：内置简体中文、English、Русский，支持跟随系统或手动切换浅色 / 深色外观。
+安装后包含四个部分，不注入 SpringBoard，也不依赖网页套壳：
 
-## 安装与使用
+- `tailscaled` + `tailscale`：基于上游 `v1.106.5` 打了 3 个小型 iOS 补丁交叉编译，去除了服务端和桌面端无关模块。
+- `tailscale-route-guard`：常驻 C 守护进程，订阅系统 `network_change` 通知；切换 Wi-Fi / 蜂窝或重启代理导致路由丢失时，自动补回 `100.64.0.0/10` 与 `fd7a:115c:a1e0::/48`。
+- `taildesk-helper`：白名单提权助手，负责启停 LaunchDaemon、读取日志、跑 `netcheck` 以及处理需要 root 权限的 LocalAPI 写操作。
+- `TailDesk.app`：纯 Objective-C / UIKit 写的桌面控制面板，支持简体中文、English、Русский 与浅色 / 深色外观。
 
-### 通过 Sileo 安装
+App 内可以直接完成：
 
-添加源 `https://repo.rusti.cc/ios/`，按越狱环境搜索安装 `TailDesk`：
+- 连接开关、登录二维码与多账号切换
+- 设备列表、连接路径查看与实时 Disco Ping
+- Taildrop 收件箱和向其他节点发送文件或文本片段
+- 作为 Exit Node 共享本机网络，或选择全局 Exit Node 与局域网放行
+- 接收与广播子网路由
+- 本机 `netcheck`（UDP、NAT 类型、DERP 区域延迟）与手动路由校验修复
+- 查看 `tailscaled` 与路由守护实时日志、修改监听端口
 
-- **roothide**（如 Dopamine roothide）：`iphoneos-arm64e`
-- **rootless**（如 Dopamine / palera1n）：`iphoneos-arm64`
+## 使用边界与已知取舍
 
-安装后桌面会出现 **TailDesk** 图标，`tailscaled` 守护进程会自动拉起。登录态保存在越狱目录内的 `var/lib/tailscale/tailscaled.state`，跨版本升级无需重新登录。
+- 仅支持 iOS 15+ 越狱环境，提供 `roothide`（`iphoneos-arm64e`）与 `rootless`（`iphoneos-arm64`）两种包；非越狱设备无法使用。
+- 为了不破坏 Shadowrocket 等代理 App 的 Fake-IP DNS，`GOOS=ios` 下默认禁用 `AcceptDNS`。访问组网设备请直接使用 Tailscale IP，或在代理配置里自行接管 MagicDNS。
+- 本机作为 Exit Node 可以与代理共存；但开启「全局 Exit Node」时，内核会写入 `/1` 分裂默认路由，如果同时开着接管全局的代理 App 会发生路由抢占，建议关闭代理后使用全局 Exit Node。
 
-### 与小火箭共存配置
+## 安装
 
-开启 Shadowrocket 等代理 App 时，只需确保 Tailscale 网段走直连即可，参考下方 [代理共存规则](#shadowrocket--proxy-rules)。
+在 Sileo 添加源 `https://repo.rusti.cc/ios/`，按越狱类型安装 `TailDesk` 即可。登录态保存在越狱目录的 `var/lib/tailscale/tailscaled.state`，覆盖升级不会掉登录。
 
-### 源码构建与目录说明
-
-参见文末 [构建指南](#build--构建指南) 与 [ARCHITECTURE.md](ARCHITECTURE.md)。
+代理 App 并存规则见 [Proxy Rules](#proxy-rules)，源码编译见 [Build](#build)，模块结构见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ---
 
 # English
 
-iOS only allows one active system VPN at a time — turning on Shadowrocket or another proxy app immediately tears down the official Tailscale app.
+A resident Tailscale daemon, route watchdog, and native UIKit control app for jailbroken iOS.
 
-**TailDesk** runs a trimmed `tailscaled` LaunchDaemon directly on a kernel `utun` interface on jailbroken iOS, bypassing the single `NEPacketTunnelProvider` slot limit, paired with a native UIKit control app and a native C route watchdog. Your Tailnet stays online permanently alongside your VPN proxy app.
+iOS only allows one active `NEPacketTunnelProvider` VPN at a time, so running Shadowrocket or Surge kicks off the App Store Tailscale app. TailDesk runs a trimmed upstream `tailscaled` (`v1.106.5`, with three small iOS patches) as a LaunchDaemon directly on a kernel `utun` interface, paired with a native C route guard and a standalone UIKit app. No SpringBoard injection and no WebView wrapper.
 
-## Features
+## What's Included
 
-- **Coexists with VPN Proxy Apps**: Runs directly on kernel `utun` with `AcceptDNS` disabled by default so Shadowrocket Fake-IP DNS and proxy rules keep working untouched.
-- **Resident Daemon & Route Watchdog**: A native C daemon subscribes to Darwin network change notifications and automatically restores `100.64.0.0/10` routes after Wi-Fi/cellular switches or proxy restarts.
-- **Pure Native UIKit App**: Zero WebView, zero SpringBoard tweak injection. Manage connection state, peer list, live Disco Ping, multi-account profiles, QR code login, and live logs.
-- **Full Exit Node & Subnet Routing**: Advertise your iPhone as an Exit Node or route traffic through a Global Exit Node with LAN access control, plus a structured CIDR subnet route editor.
-- **Taildrop Transfers**: Send files or text snippets to any Tailnet peer and receive incoming files in the built-in Inbox.
-- **On-Device Network Diagnostics**: Run `netcheck` directly on iPhone to inspect UDP reachability, NAT type, mapped endpoints, and DERP region latencies.
-- **Multilingual & Appearance**: Built-in Simplified Chinese, English, and Russian with System / Light / Dark themes.
+- `tailscaled` and `tailscale`: cross-compiled from upstream `v1.106.5` with server/desktop-only features stripped.
+- `tailscale-route-guard`: a small C daemon listening to Darwin `network_change` notifications to restore `100.64.0.0/10` and `fd7a:115c:a1e0::/48` routes whenever Wi-Fi/cellular switches or proxy restarts drop them.
+- `taildesk-helper`: allowlisted setuid-root helper for LaunchDaemon control, log reading, `netcheck`, and LocalAPI write requests.
+- `TailDesk.app`: pure Objective-C / UIKit app with Simplified Chinese, English, and Russian localization plus Light/Dark themes.
 
-## Installation
+From the app you can toggle connection state, sign in via browser or QR code, switch accounts, browse peers, run live Disco Ping, send and receive Taildrop files or text snippets, advertise or use an Exit Node, manage subnet routes, run on-device `netcheck`, and inspect both daemon and route-guard logs.
 
-Add `https://repo.rusti.cc/ios/` in Sileo and install `TailDesk` matching your jailbreak:
+## Trade-offs & Scope
 
-- **roothide**: `iphoneos-arm64e`
-- **rootless**: `iphoneos-arm64`
+- Requires jailbroken iOS 15+ (`roothide` `iphoneos-arm64e` or `rootless` `iphoneos-arm64`). Does not work on stock iOS.
+- `AcceptDNS` is disabled by design so `tailscaled` does not clobber Shadowrocket Fake-IP DNS. Use Tailscale IPs directly or handle MagicDNS in your proxy rules.
+- Advertising the iPhone as an Exit Node works alongside proxy apps. Using a Global Exit Node installs `/1` split default routes, which will conflict with a proxy TUN taking over default traffic — pause the proxy app when routing all traffic through a Global Exit Node.
 
-Once installed, launch **TailDesk** from the Home Screen. The daemon starts automatically and persists login state in `var/lib/tailscale/tailscaled.state` across upgrades.
+## Install
 
-For proxy coexistence rules and building from source, see [Proxy Rules](#shadowrocket--proxy-rules) and [Build Guide](#build--构建指南) below.
+Add `https://repo.rusti.cc/ios/` in Sileo and install `TailDesk` for your jailbreak architecture. Daemon state lives at `var/lib/tailscale/tailscaled.state` inside the jailbreak prefix and survives package upgrades.
+
+See [Proxy Rules](#proxy-rules) and [Build](#build) below, or [ARCHITECTURE.md](ARCHITECTURE.md) for layout details.
 
 ---
 
-## Shadowrocket / Proxy Rules
+## Proxy Rules
 
-Add the following rules to Shadowrocket or your proxy subscription so Tailscale traffic bypasses the proxy TUN:
+Add these direct rules to Shadowrocket or your proxy config so Tailnet traffic bypasses the proxy TUN:
 
 ```ini
 IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
 IP-CIDR6,fd7a:115c:a1e0::/48,DIRECT,no-resolve
 ```
 
-## Build / 构建指南
+## Build
 
-### Prerequisites / 环境要求
-
-- macOS with Xcode Command Line Tools (`clang`)
-- Go 1.24+
-- Theos iOS SDK (`~/theos/sdks/iPhoneOS16.5.sdk` or set `SDK=...`)
-- `ldid` and `dpkg-deb`
-
-### Commands / 构建命令
+Requires macOS with Xcode Command Line Tools (`clang`), Go 1.24+, a Theos iOS SDK (`~/theos/sdks/iPhoneOS16.5.sdk` or override `SDK=...`), `ldid`, and `dpkg-deb`.
 
 ```bash
-# Build roothide package (iphoneos-arm64e)
+# roothide (iphoneos-arm64e)
 ./packaging/build-deb.sh roothide
 
-# Build rootless package (iphoneos-arm64)
+# rootless (iphoneos-arm64)
 ./packaging/build-deb.sh rootless
 ```
 
-The build script fetches pinned upstream Tailscale (`v1.106.5`), applies the 3 minimal iOS compatibility patches under `patches/`, cross-compiles `tailscaled`, `tailscale`, `tailscale-route-guard`, `taildesk-helper`, and `TailDesk.app`, ad-hoc signs all binaries, and outputs `.deb` packages under `dist/`.
+The script pulls upstream Tailscale `v1.106.5`, applies the patches under `patches/`, cross-compiles all binaries and `TailDesk.app`, signs them, and writes `.deb` packages to `dist/`.
 
-## License / 开源协议
+## License
 
-- TailDesk code & patches: [MIT License](LICENSE)
-- Upstream Tailscale (`v1.106.5`): BSD 3-Clause License — see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)
+- TailDesk code and patches: [MIT](LICENSE)
+- Upstream Tailscale (`v1.106.5`): BSD 3-Clause — see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)

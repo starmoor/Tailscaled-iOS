@@ -361,32 +361,34 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 
         UIStackView *metrics = [UIStackView new];
         metrics.axis = UILayoutConstraintAxisHorizontal;
-        metrics.distribution = UIStackViewDistributionFillEqually;
+        metrics.distribution = UIStackViewDistributionFill;
         metrics.spacing = 8;
         metrics.translatesAutoresizingMaskIntoConstraints = NO;
         [cv addSubview:metrics];
 
         NSString *onlineVal = [NSString stringWithFormat:@"%ld / %ld", (long)self.status.onlineCount, (long)self.status.totalCount];
-        [metrics addArrangedSubview:[self metricColumnWithTitle:TDLoc(@"field.online")
-                                                          value:onlineVal
-                                                       dotColor:nil
-                                                            tag:0]];
-
+        UIView *col0 = [self metricColumnWithTitle:TDLoc(@"field.online")
+                                             value:onlineVal
+                                          dotColor:nil
+                                               tag:0];
         BOOL offering = self.prefs.isAdvertisingExitNode;
+        UIView *col1 = [self metricColumnWithTitle:TDLoc(@"field.offer_exit_node")
+                                             value:offering ? TDLoc(@"state.active") : TDLoc(@"state.inactive")
+                                          dotColor:offering ? [UIColor systemGreenColor] : [UIColor systemGray3Color]
+                                               tag:1];
         BOOL usingExit = (self.status.activeExitNodeName.length > 0);
-        NSString *exitVal = TDLoc(@"state.inactive");
-        UIColor *exitDot = [UIColor systemGray3Color];
-        if (offering) {
-            exitVal = TDLoc(@"state.offering_exit");
-            exitDot = [UIColor systemGreenColor];
-        } else if (usingExit) {
-            exitVal = self.status.activeExitNodeName;
-            exitDot = [UIColor systemBlueColor];
-        }
-        [metrics addArrangedSubview:[self metricColumnWithTitle:@"Exit Node"
-                                                          value:exitVal
-                                                       dotColor:exitDot
-                                                            tag:1]];
+        UIView *col2 = [self metricColumnWithTitle:TDLoc(@"field.use_exit_node")
+                                             value:usingExit ? self.status.activeExitNodeName : TDLoc(@"state.unused")
+                                          dotColor:usingExit ? [UIColor systemBlueColor] : [UIColor systemGray3Color]
+                                               tag:2];
+        [metrics addArrangedSubview:col0];
+        [metrics addArrangedSubview:col1];
+        [metrics addArrangedSubview:col2];
+
+        [cs addObjectsFromArray:@[
+            [col1.widthAnchor constraintEqualToAnchor:col0.widthAnchor multiplier:1.42],
+            [col2.widthAnchor constraintEqualToAnchor:col1.widthAnchor],
+        ]];
 
         [cs addObjectsFromArray:@[
             [sep.topAnchor constraintEqualToAnchor:subLbl.bottomAnchor constant:14],
@@ -419,6 +421,8 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     tLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
     tLbl.textColor = [UIColor secondaryLabelColor];
     tLbl.lineBreakMode = NSLineBreakByTruncatingTail;
+    tLbl.adjustsFontSizeToFitWidth = YES;
+    tLbl.minimumScaleFactor = 0.82;
     tLbl.userInteractionEnabled = NO;
     tLbl.translatesAutoresizingMaskIntoConstraints = NO;
     [col addSubview:tLbl];
@@ -515,31 +519,9 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     if (sender.tag == 0) {
         self.tabBarController.selectedIndex = 1;
     } else if (sender.tag == 1) {
-        NSString *globalTitle = TDLoc(@"exitnode.title");
-        if (self.status.activeExitNodeName.length > 0) {
-            globalTitle = [NSString stringWithFormat:@"%@ · %@", globalTitle, self.status.activeExitNodeName];
-        }
-        NSString *offerTitle = TDLoc(@"setting.advertise_exit");
-        if (self.prefs.isAdvertisingExitNode) {
-            offerTitle = [NSString stringWithFormat:@"%@ · %@", offerTitle, TDLoc(@"state.active")];
-        }
-        UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Exit Node"
-                                                                       message:TDLoc(@"exitnode.sheet_msg")
-                                                                preferredStyle:UIAlertControllerStyleActionSheet];
-        [sheet addAction:[UIAlertAction actionWithTitle:globalTitle
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction * _Nonnull action) {
-            [self openGlobalExitPicker];
-        }]];
-        [sheet addAction:[UIAlertAction actionWithTitle:offerTitle
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction * _Nonnull action) {
-            [self openAdvertiseExitSetting];
-        }]];
-        [sheet addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel")
-                                                  style:UIAlertActionStyleCancel
-                                                handler:nil]];
-        [self presentViewController:sheet animated:YES completion:nil];
+        [self openAdvertiseExitSetting];
+    } else if (sender.tag == 2) {
+        [self openGlobalExitPicker];
     }
 }
 

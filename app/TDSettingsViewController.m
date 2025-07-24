@@ -5,6 +5,10 @@
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
 #import "TDModels.h"
+#import <sys/resource.h>
+#import <unistd.h>
+
+extern int proc_pid_rusage(int pid, int flavor, rusage_info_t *buffer);
 
 typedef NS_ENUM(NSInteger, TDSettingsSection) {
     TDSettingsSectionRouting = 0,
@@ -28,6 +32,10 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 @property (nonatomic, assign) BOOL daemonRunning;
 @property (nonatomic, assign) BOOL daemonBusy;
 @property (nonatomic, assign) NSInteger configuredPort;
+@property (nonatomic, assign) unsigned long long tailscaledMemBytes;
+@property (nonatomic, assign) long tailscaledUptimeSec;
+@property (nonatomic, assign) unsigned long long guardMemBytes;
+@property (nonatomic, assign) unsigned long long appMemBytes;
 @property (nonatomic, copy) NSString *tailscaleVersion;
 @property (nonatomic, copy) NSString *effectiveHostname;
 @property (nonatomic, copy, nullable) NSString *activeExitNodeName;
@@ -122,9 +130,17 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     }];
 
     dispatch_group_enter(grp);
-    [[TDHelperClient shared] getDaemonInfo:^(BOOL running, NSInteger port) {
-        self.daemonRunning = running;
-        self.configuredPort = port;
+    [[TDHelperClient shared] getDaemonInfo:^(TDDaemonInfo *info) {
+        self.daemonRunning = info.running;
+        self.configuredPort = info.port;
+        self.tailscaledMemBytes = info.tailscaledMemBytes;
+        self.tailscaledUptimeSec = info.tailscaledUptimeSec;
+        self.guardMemBytes = info.guardMemBytes;
+        struct rusage_info_v2 ri;
+        memset(&ri, 0, sizeof(ri));
+        if (proc_pid_rusage(getpid(), RUSAGE_INFO_V2, (rusage_info_t *)&ri) == 0) {
+            self.appMemBytes = ri.ri_phys_footprint;
+        }
         dispatch_group_leave(grp);
     }];
 
@@ -161,7 +177,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     switch (section) {
         case TDSettingsSectionRouting: return 4; /* Global Exit Node, Offer Exit Node, Shields Up, Hostname */
         case TDSettingsSectionSubnets: return 1 + (NSInteger)[self.prefs subnetRoutesOnly].count + 1; /* Accept Routes + CIDRs + Add */
-        case TDSettingsSectionDaemon: return 4;
+        case TDSettingsSectionDaemon: return 5;
         case TDSettingsSectionAccounts: return (NSInteger)self.profiles.count + 2;
         case TDSettingsSectionPreferences: return 5;
         default: return 0;
@@ -255,6 +271,39 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
             return cell;
         }
         if (indexPath.row == 1) {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.textLabel.text = TDLoc(@"field.resources");
+            NSMutableArray<NSString *> *parts = [NSMutableArray array];
+            if (self.tailscaledMemBytes > 0) {
+                [parts addObject:[NSString stringWithFormat:@"tailscaled %@", [TDFormatters formatBytes:(long long)self.tailscaledMemBytes]]];
+            }
+            if (self.guardMemBytes > 0) {
+                [parts addObject:[NSString stringWithFormat:@"%@ %@", TDLoc(@"field.route_guard_short"), [TDFormatters formatBytes:(long long)self.guardMemBytes]]];
+            }
+            if (self.appMemBytes > 0) {
+                [parts addObject:[NSString stringWithFormat:@"App %@", [TDFormatters formatBytes:(long long)self.appMemBytes]]];
+            }
+            cell.detailTextLabel.text = parts.count > 0 ? [parts componentsJoinedByString:@" · "] : @"—";
+            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            cell.detailTextLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
+            if (self.tailscaledUptimeSec > 0) {
+                long sec = self.tailscaledUptimeSec;
+                NSString *up = nil;
+                if (sec < 60) up = [NSString stringWithFormat:@"%lds", sec];
+                else if (sec < 3600) up = [NSString stringWithFormat:@"%ldm", sec / 60];
+                else if (sec < 86400) up = [NSString stringWithFormat:@"%ldh %ldm", sec / 3600, (sec % 3600) / 60];
+                else up = [NSString stringWithFormat:@"%ldd %ldh", sec / 86400, (sec % 86400) / 3600];
+                UILabel *upLbl = [UILabel new];
+                upLbl.text = [NSString stringWithFormat:@"%@ %@", TDLoc(@"field.uptime"), up];
+                upLbl.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
+                upLbl.textColor = [UIColor secondaryLabelColor];
+                [upLbl sizeToFit];
+                cell.accessoryView = upLbl;
+            }
+            return cell;
+        }
+        if (indexPath.row == 2) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
             cell.textLabel.text = TDLoc(@"setting.listen_port");
             cell.detailTextLabel.text = self.configuredPort == 0
@@ -263,7 +312,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             return cell;
         }
-        if (indexPath.row == 2) {
+        if (indexPath.row == 3) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = self.daemonRunning ? TDLoc(@"action.restart_daemon") : TDLoc(@"action.start_daemon");
             cell.textLabel.textColor = self.daemonBusy ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
@@ -452,9 +501,9 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
         return;
     }
     if (indexPath.section == TDSettingsSectionDaemon) {
-        if (indexPath.row == 1) [self promptEditPort];
-        else if (!self.daemonBusy && indexPath.row == 2) [self runDaemonAction:self.daemonRunning ? @"restart" : @"start"];
-        else if (!self.daemonBusy && indexPath.row == 3) [self confirmStopDaemon];
+        if (indexPath.row == 2) [self promptEditPort];
+        else if (!self.daemonBusy && indexPath.row == 3) [self runDaemonAction:self.daemonRunning ? @"restart" : @"start"];
+        else if (!self.daemonBusy && indexPath.row == 4) [self confirmStopDaemon];
         return;
     }
     if (indexPath.section == TDSettingsSectionAccounts) {

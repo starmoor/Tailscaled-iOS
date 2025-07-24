@@ -8,6 +8,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *stderrString;
 @end
 
+@interface TDDaemonInfo : NSObject
+@property (nonatomic, assign) BOOL running;
+@property (nonatomic, assign) NSInteger port;
+@property (nonatomic, assign) unsigned long long tailscaledMemBytes;
+@property (nonatomic, assign) long tailscaledUptimeSec;
+@property (nonatomic, assign) unsigned long long guardMemBytes;
+@end
+
 @interface TDHelperClient : NSObject
 
 + (instancetype)shared;
@@ -19,7 +27,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)daemonAction:(NSString *)action completion:(void (^)(BOOL ok, NSString * _Nullable err))completion;
 - (void)routeCheck:(void (^)(BOOL ok, NSString *output))completion;
 - (void)setPort:(NSInteger)port completion:(void (^)(BOOL ok, NSString * _Nullable err))completion;
-- (void)getDaemonInfo:(void (^)(BOOL running, NSInteger port))completion;
+- (void)getDaemonInfo:(void (^)(TDDaemonInfo *info))completion;
 - (void)readLog:(NSString *)which lines:(NSInteger)lines completion:(void (^)(NSString *content))completion;
 - (void)clearLog:(NSString *)which completion:(void (^)(BOOL ok, NSString * _Nullable err))completion;
 

@@ -9,6 +9,9 @@ extern char **environ;
 @implementation TDHelperResult
 @end
 
+@implementation TDDaemonInfo
+@end
+
 @implementation TDHelperClient {
     dispatch_queue_t _queue;
 }
@@ -171,21 +174,23 @@ static NSData *TDReadAllFD(int fd) {
     }];
 }
 
-- (void)getDaemonInfo:(void (^)(BOOL running, NSInteger port))completion {
+- (void)getDaemonInfo:(void (^)(TDDaemonInfo *info))completion {
     [self runArgs:@[@"get-info"] stdin:nil completion:^(TDHelperResult *res) {
+        TDDaemonInfo *info = [TDDaemonInfo new];
         if (res.exitCode != 0 || res.stdoutString.length == 0) {
-            completion(NO, 0);
+            completion(info);
             return;
         }
         NSData *d = [res.stdoutString dataUsingEncoding:NSUTF8StringEncoding];
         NSDictionary *obj = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
-        if (![obj isKindOfClass:[NSDictionary class]]) {
-            completion(NO, 0);
-            return;
+        if ([obj isKindOfClass:[NSDictionary class]]) {
+            info.running = [obj[@"daemon_running"] boolValue];
+            info.port = [obj[@"port"] integerValue];
+            info.tailscaledMemBytes = [obj[@"tailscaled_mem"] unsignedLongLongValue];
+            info.tailscaledUptimeSec = [obj[@"tailscaled_uptime"] longValue];
+            info.guardMemBytes = [obj[@"guard_mem"] unsignedLongLongValue];
         }
-        BOOL running = [obj[@"daemon_running"] boolValue];
-        NSInteger port = [obj[@"port"] integerValue];
-        completion(running, port);
+        completion(info);
     }];
 }
 

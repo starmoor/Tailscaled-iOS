@@ -106,11 +106,10 @@ Replaces: com.starmoor.tailscale-ios
 Depiction: https://repo.rusti.cc/
 SileoDepiction: https://repo.rusti.cc/ios/depiction/${PKG_ID}/depiction.json?v=1
 Description: Resident Tailscale daemon, route guard, and native control app for jailbroken iOS
- Runs a trimmed tailscaled LaunchDaemon (v1.106.5) directly on a kernel utun
- interface, bypassing the iOS single-NEPacketTunnelProvider VPN slot limit so
- Tailscale coexists cleanly with Shadowrocket and other VPN proxy apps.
- Includes a native UIKit control app (TailDesk), Exit Node support, and a
- Darwin network_change route watchdog for 100.64.0.0/10.
+ Runs a trimmed tailscaled daemon (v1.106.5) in the background without claiming
+ the single iOS system VPN slot, so Tailscale stays online alongside other VPN
+ apps. Includes a native UIKit control app (TailDesk), two-way Exit Node and
+ Taildrop support, and an automatic route watchdog for 100.64.0.0/10.
 EOF
 chmod 0644 "$STAGE/DEBIAN/control"
 

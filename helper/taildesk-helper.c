@@ -10,12 +10,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+
+extern int proc_pid_rusage(int pid, int flavor, rusage_info_t *buffer);
 
 static const char *kDaemonLabel = "com.starmoor.tailscale-ios";
 
@@ -230,16 +235,63 @@ static bool probe_socket_alive(const char *sock_path) {
     return alive;
 }
 
+static void collect_proc_stats(uint64_t *ts_mem, long *ts_uptime, uint64_t *guard_mem) {
+    *ts_mem = 0;
+    *ts_uptime = 0;
+    *guard_mem = 0;
+
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0};
+    size_t sz = 0;
+    if (sysctl(mib, 3, NULL, &sz, NULL, 0) != 0 || sz == 0) return;
+    sz += sz / 8;
+    struct kinfo_proc *procs = malloc(sz);
+    if (!procs) return;
+    if (sysctl(mib, 3, procs, &sz, NULL, 0) != 0) {
+        free(procs);
+        return;
+    }
+
+    size_t count = sz / sizeof(struct kinfo_proc);
+    time_t now = time(NULL);
+    for (size_t i = 0; i < count; i++) {
+        const char *comm = procs[i].kp_proc.p_comm;
+        pid_t pid = procs[i].kp_proc.p_pid;
+        if (strcmp(comm, "tailscaled") == 0) {
+            struct rusage_info_v2 ri;
+            memset(&ri, 0, sizeof(ri));
+            if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&ri) == 0) {
+                *ts_mem = ri.ri_phys_footprint;
+            }
+            time_t st = procs[i].kp_proc.p_starttime.tv_sec;
+            if (st > 0 && now >= st) *ts_uptime = (long)(now - st);
+        } else if (strncmp(comm, "tailscale-route", 15) == 0) {
+            struct rusage_info_v2 ri;
+            memset(&ri, 0, sizeof(ri));
+            if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&ri) == 0) {
+                *guard_mem = ri.ri_phys_footprint;
+            }
+        }
+    }
+    free(procs);
+}
+
 static int cmd_get_info(const char *jbroot) {
     char sock[PATH_MAX];
     snprintf(sock, sizeof(sock), "%s/var/run/tailscaled.sock", jbroot);
     bool exists = (access(sock, F_OK) == 0);
     bool running = exists && probe_socket_alive(sock);
     int port = read_configured_port(jbroot);
-    printf("{\"socket_exists\":%s,\"daemon_running\":%s,\"port\":%d}\n",
+    uint64_t ts_mem = 0, guard_mem = 0;
+    long ts_uptime = 0;
+    collect_proc_stats(&ts_mem, &ts_uptime, &guard_mem);
+    printf("{\"socket_exists\":%s,\"daemon_running\":%s,\"port\":%d,"
+           "\"tailscaled_mem\":%llu,\"tailscaled_uptime\":%ld,\"guard_mem\":%llu}\n",
            exists ? "true" : "false",
            running ? "true" : "false",
-           port);
+           port,
+           (unsigned long long)ts_mem,
+           ts_uptime,
+           (unsigned long long)guard_mem);
     return 0;
 }
 

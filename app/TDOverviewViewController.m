@@ -361,6 +361,7 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 
         UIStackView *metrics = [UIStackView new];
         metrics.axis = UILayoutConstraintAxisHorizontal;
+        metrics.alignment = UIStackViewAlignmentCenter;
         metrics.distribution = UIStackViewDistributionFill;
         metrics.spacing = 8;
         metrics.translatesAutoresizingMaskIntoConstraints = NO;
@@ -381,12 +382,26 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
                                              value:usingExit ? self.status.activeExitNodeName : TDLoc(@"state.unused")
                                           dotColor:usingExit ? [UIColor systemBlueColor] : [UIColor systemGray3Color]
                                                tag:2];
+        UIView *div1 = [UIView new];
+        div1.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.4];
+        div1.translatesAutoresizingMaskIntoConstraints = NO;
+        UIView *div2 = [UIView new];
+        div2.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.4];
+        div2.translatesAutoresizingMaskIntoConstraints = NO;
+
+        metrics.spacing = 4;
         [metrics addArrangedSubview:col0];
+        [metrics addArrangedSubview:div1];
         [metrics addArrangedSubview:col1];
+        [metrics addArrangedSubview:div2];
         [metrics addArrangedSubview:col2];
 
         [cs addObjectsFromArray:@[
-            [col1.widthAnchor constraintEqualToAnchor:col0.widthAnchor multiplier:1.42],
+            [div1.widthAnchor constraintEqualToConstant:0.5],
+            [div1.heightAnchor constraintEqualToConstant:28],
+            [div2.widthAnchor constraintEqualToConstant:0.5],
+            [div2.heightAnchor constraintEqualToConstant:28],
+            [col1.widthAnchor constraintEqualToAnchor:col0.widthAnchor multiplier:1.35],
             [col2.widthAnchor constraintEqualToAnchor:col1.widthAnchor],
         ]];
 
@@ -424,15 +439,20 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     tLbl.adjustsFontSizeToFitWidth = YES;
     tLbl.minimumScaleFactor = 0.82;
     tLbl.userInteractionEnabled = NO;
-    tLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    [col addSubview:tLbl];
 
     UIImageSymbolConfiguration *chCfg = [UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightSemibold];
     UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:chCfg]];
     chev.tintColor = [UIColor tertiaryLabelColor];
     chev.userInteractionEnabled = NO;
-    chev.translatesAutoresizingMaskIntoConstraints = NO;
-    [col addSubview:chev];
+    [chev setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+
+    UIStackView *topRow = [[UIStackView alloc] initWithArrangedSubviews:@[tLbl, chev]];
+    topRow.axis = UILayoutConstraintAxisHorizontal;
+    topRow.alignment = UIStackViewAlignmentCenter;
+    topRow.spacing = 2;
+    topRow.userInteractionEnabled = NO;
+    topRow.translatesAutoresizingMaskIntoConstraints = NO;
+    [col addSubview:topRow];
 
     UILabel *vLbl = [UILabel new];
     vLbl.text = value;
@@ -440,47 +460,39 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     vLbl.textColor = [UIColor labelColor];
     vLbl.lineBreakMode = NSLineBreakByTruncatingTail;
     vLbl.userInteractionEnabled = NO;
-    vLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    [col addSubview:vLbl];
 
-    [tLbl setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [chev setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-
+    UIStackView *botRow = [UIStackView new];
+    botRow.axis = UILayoutConstraintAxisHorizontal;
+    botRow.alignment = UIStackViewAlignmentCenter;
+    botRow.spacing = 5;
+    botRow.userInteractionEnabled = NO;
+    botRow.translatesAutoresizingMaskIntoConstraints = NO;
     if (dotColor) {
         UIView *d = [UIView new];
         d.backgroundColor = dotColor;
         d.layer.cornerRadius = 3.5;
         d.userInteractionEnabled = NO;
         d.translatesAutoresizingMaskIntoConstraints = NO;
-        [col addSubview:d];
         [NSLayoutConstraint activateConstraints:@[
-            [tLbl.topAnchor constraintEqualToAnchor:col.topAnchor constant:2],
-            [tLbl.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
-            [chev.leadingAnchor constraintEqualToAnchor:tLbl.trailingAnchor constant:2],
-            [chev.centerYAnchor constraintEqualToAnchor:tLbl.centerYAnchor],
-            [chev.trailingAnchor constraintLessThanOrEqualToAnchor:col.trailingAnchor],
-            [d.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
-            [d.centerYAnchor constraintEqualToAnchor:vLbl.centerYAnchor],
             [d.widthAnchor constraintEqualToConstant:7],
             [d.heightAnchor constraintEqualToConstant:7],
-            [vLbl.topAnchor constraintEqualToAnchor:tLbl.bottomAnchor constant:4],
-            [vLbl.leadingAnchor constraintEqualToAnchor:d.trailingAnchor constant:5],
-            [vLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
-            [vLbl.bottomAnchor constraintEqualToAnchor:col.bottomAnchor constant:-2],
         ]];
-    } else {
-        [NSLayoutConstraint activateConstraints:@[
-            [tLbl.topAnchor constraintEqualToAnchor:col.topAnchor constant:2],
-            [tLbl.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
-            [chev.leadingAnchor constraintEqualToAnchor:tLbl.trailingAnchor constant:2],
-            [chev.centerYAnchor constraintEqualToAnchor:tLbl.centerYAnchor],
-            [chev.trailingAnchor constraintLessThanOrEqualToAnchor:col.trailingAnchor],
-            [vLbl.topAnchor constraintEqualToAnchor:tLbl.bottomAnchor constant:4],
-            [vLbl.leadingAnchor constraintEqualToAnchor:col.leadingAnchor],
-            [vLbl.trailingAnchor constraintEqualToAnchor:col.trailingAnchor],
-            [vLbl.bottomAnchor constraintEqualToAnchor:col.bottomAnchor constant:-2],
-        ]];
+        [botRow addArrangedSubview:d];
     }
+    [botRow addArrangedSubview:vLbl];
+    [col addSubview:botRow];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [topRow.topAnchor constraintEqualToAnchor:col.topAnchor constant:2],
+        [topRow.centerXAnchor constraintEqualToAnchor:col.centerXAnchor],
+        [topRow.leadingAnchor constraintGreaterThanOrEqualToAnchor:col.leadingAnchor constant:2],
+        [topRow.trailingAnchor constraintLessThanOrEqualToAnchor:col.trailingAnchor constant:-2],
+        [botRow.topAnchor constraintEqualToAnchor:topRow.bottomAnchor constant:4],
+        [botRow.centerXAnchor constraintEqualToAnchor:col.centerXAnchor],
+        [botRow.leadingAnchor constraintGreaterThanOrEqualToAnchor:col.leadingAnchor constant:2],
+        [botRow.trailingAnchor constraintLessThanOrEqualToAnchor:col.trailingAnchor constant:-2],
+        [botRow.bottomAnchor constraintEqualToAnchor:col.bottomAnchor constant:-2],
+    ]];
     return col;
 }
 

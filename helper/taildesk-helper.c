@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <libgen.h>
 #include <limits.h>
+#include <mach/mach_time.h>
 #include <mach-o/dyld.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -235,10 +236,19 @@ static bool probe_socket_alive(const char *sock_path) {
     return alive;
 }
 
-static void collect_proc_stats(uint64_t *ts_mem, long *ts_uptime, uint64_t *guard_mem) {
+static uint64_t mach_ticks_to_ns(uint64_t ticks) {
+    static mach_timebase_info_data_t tb = {0, 0};
+    if (tb.denom == 0) mach_timebase_info(&tb);
+    return (tb.denom > 0) ? (ticks * (uint64_t)tb.numer / (uint64_t)tb.denom) : ticks;
+}
+
+static void collect_proc_stats(uint64_t *ts_mem, uint64_t *ts_cpu_ns, long *ts_uptime,
+                               uint64_t *guard_mem, uint64_t *guard_cpu_ns) {
     *ts_mem = 0;
+    *ts_cpu_ns = 0;
     *ts_uptime = 0;
     *guard_mem = 0;
+    *guard_cpu_ns = 0;
 
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0};
     size_t sz = 0;
@@ -261,6 +271,7 @@ static void collect_proc_stats(uint64_t *ts_mem, long *ts_uptime, uint64_t *guar
             memset(&ri, 0, sizeof(ri));
             if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&ri) == 0) {
                 *ts_mem = ri.ri_phys_footprint;
+                *ts_cpu_ns = mach_ticks_to_ns(ri.ri_user_time + ri.ri_system_time);
             }
             time_t st = procs[i].kp_proc.p_starttime.tv_sec;
             if (st > 0 && now >= st) *ts_uptime = (long)(now - st);
@@ -269,6 +280,7 @@ static void collect_proc_stats(uint64_t *ts_mem, long *ts_uptime, uint64_t *guar
             memset(&ri, 0, sizeof(ri));
             if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&ri) == 0) {
                 *guard_mem = ri.ri_phys_footprint;
+                *guard_cpu_ns = mach_ticks_to_ns(ri.ri_user_time + ri.ri_system_time);
             }
         }
     }
@@ -281,17 +293,22 @@ static int cmd_get_info(const char *jbroot) {
     bool exists = (access(sock, F_OK) == 0);
     bool running = exists && probe_socket_alive(sock);
     int port = read_configured_port(jbroot);
-    uint64_t ts_mem = 0, guard_mem = 0;
+    uint64_t ts_mem = 0, ts_cpu_ns = 0, guard_mem = 0, guard_cpu_ns = 0;
     long ts_uptime = 0;
-    collect_proc_stats(&ts_mem, &ts_uptime, &guard_mem);
+    collect_proc_stats(&ts_mem, &ts_cpu_ns, &ts_uptime, &guard_mem, &guard_cpu_ns);
+    uint64_t sample_ns = mach_ticks_to_ns(mach_absolute_time());
     printf("{\"socket_exists\":%s,\"daemon_running\":%s,\"port\":%d,"
-           "\"tailscaled_mem\":%llu,\"tailscaled_uptime\":%ld,\"guard_mem\":%llu}\n",
+           "\"tailscaled_mem\":%llu,\"tailscaled_cpu_ns\":%llu,\"tailscaled_uptime\":%ld,"
+           "\"guard_mem\":%llu,\"guard_cpu_ns\":%llu,\"sample_ns\":%llu}\n",
            exists ? "true" : "false",
            running ? "true" : "false",
            port,
            (unsigned long long)ts_mem,
+           (unsigned long long)ts_cpu_ns,
            ts_uptime,
-           (unsigned long long)guard_mem);
+           (unsigned long long)guard_mem,
+           (unsigned long long)guard_cpu_ns,
+           (unsigned long long)sample_ns);
     return 0;
 }
 

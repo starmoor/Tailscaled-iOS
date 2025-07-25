@@ -187,8 +187,11 @@ static NSData *TDReadAllFD(int fd) {
             info.running = [obj[@"daemon_running"] boolValue];
             info.port = [obj[@"port"] integerValue];
             info.tailscaledMemBytes = [obj[@"tailscaled_mem"] unsignedLongLongValue];
+            info.tailscaledCpuNs = [obj[@"tailscaled_cpu_ns"] unsignedLongLongValue];
             info.tailscaledUptimeSec = [obj[@"tailscaled_uptime"] longValue];
             info.guardMemBytes = [obj[@"guard_mem"] unsignedLongLongValue];
+            info.guardCpuNs = [obj[@"guard_cpu_ns"] unsignedLongLongValue];
+            info.sampleNs = [obj[@"sample_ns"] unsignedLongLongValue];
         }
         completion(info);
     }];

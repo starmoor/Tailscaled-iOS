@@ -12,8 +12,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL running;
 @property (nonatomic, assign) NSInteger port;
 @property (nonatomic, assign) unsigned long long tailscaledMemBytes;
+@property (nonatomic, assign) unsigned long long tailscaledCpuNs;
 @property (nonatomic, assign) long tailscaledUptimeSec;
 @property (nonatomic, assign) unsigned long long guardMemBytes;
+@property (nonatomic, assign) unsigned long long guardCpuNs;
+@property (nonatomic, assign) unsigned long long sampleNs;
 @end
 
 @interface TDHelperClient : NSObject

@@ -5,10 +5,17 @@
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
 #import "TDModels.h"
+#import <mach/mach_time.h>
 #import <sys/resource.h>
 #import <unistd.h>
 
 extern int proc_pid_rusage(int pid, int flavor, rusage_info_t *buffer);
+
+static uint64_t TDMachTicksToNs(uint64_t ticks) {
+    static mach_timebase_info_data_t tb = {0, 0};
+    if (tb.denom == 0) mach_timebase_info(&tb);
+    return (tb.denom > 0) ? (ticks * (uint64_t)tb.numer / (uint64_t)tb.denom) : ticks;
+}
 
 typedef NS_ENUM(NSInteger, TDSettingsSection) {
     TDSettingsSectionRouting = 0,
@@ -36,6 +43,16 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 @property (nonatomic, assign) long tailscaledUptimeSec;
 @property (nonatomic, assign) unsigned long long guardMemBytes;
 @property (nonatomic, assign) unsigned long long appMemBytes;
+@property (nonatomic, assign) BOOL hasCpuSample;
+@property (nonatomic, assign) unsigned long long prevSampleNs;
+@property (nonatomic, assign) unsigned long long prevTsCpuNs;
+@property (nonatomic, assign) unsigned long long prevGuardCpuNs;
+@property (nonatomic, assign) unsigned long long prevAppCpuNs;
+@property (nonatomic, assign) double tsCpuPct;
+@property (nonatomic, assign) double guardCpuPct;
+@property (nonatomic, assign) double appCpuPct;
+@property (nonatomic, assign) BOOL statsPollingInFlight;
+@property (nonatomic, strong, nullable) NSTimer *statsTimer;
 @property (nonatomic, copy) NSString *tailscaleVersion;
 @property (nonatomic, copy) NSString *effectiveHostname;
 @property (nonatomic, copy, nullable) NSString *activeExitNodeName;
@@ -63,10 +80,19 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
                                              selector:@selector(onSettingsChanged)
                                                  name:TDSettingsDidChangeNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(stopStatsTimer)
+                                                 name:UIApplicationDidEnterBackgroundNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(startStatsTimer)
+                                                 name:UIApplicationWillEnterForegroundNotification
+                                               object:nil];
 }
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self stopStatsTimer];
 }
 
 - (void)onSettingsChanged {
@@ -77,6 +103,76 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self refreshData];
+    [self startStatsTimer];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self stopStatsTimer];
+}
+
+- (void)startStatsTimer {
+    [self stopStatsTimer];
+    __weak typeof(self) weakSelf = self;
+    self.statsTimer = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES block:^(NSTimer * _Nonnull t) {
+        [weakSelf pollResourceStats];
+    }];
+}
+
+- (void)stopStatsTimer {
+    [self.statsTimer invalidate];
+    self.statsTimer = nil;
+}
+
+- (void)applyDaemonInfo:(TDDaemonInfo *)info {
+    self.daemonRunning = info.running;
+    self.configuredPort = info.port;
+    self.tailscaledMemBytes = info.tailscaledMemBytes;
+    self.tailscaledUptimeSec = info.tailscaledUptimeSec;
+    self.guardMemBytes = info.guardMemBytes;
+
+    unsigned long long appCpuNs = 0;
+    struct rusage_info_v2 ri;
+    memset(&ri, 0, sizeof(ri));
+    if (proc_pid_rusage(getpid(), RUSAGE_INFO_V2, (rusage_info_t *)&ri) == 0) {
+        self.appMemBytes = ri.ri_phys_footprint;
+        appCpuNs = TDMachTicksToNs(ri.ri_user_time + ri.ri_system_time);
+    }
+
+    unsigned long long nowNs = info.sampleNs > 0 ? info.sampleNs : TDMachTicksToNs(mach_absolute_time());
+    if (self.prevSampleNs > 0 && nowNs > self.prevSampleNs) {
+        double dt = (double)(nowNs - self.prevSampleNs);
+        self.tsCpuPct = (info.tailscaledCpuNs >= self.prevTsCpuNs)
+            ? (100.0 * (double)(info.tailscaledCpuNs - self.prevTsCpuNs) / dt) : 0.0;
+        self.guardCpuPct = (info.guardCpuNs >= self.prevGuardCpuNs)
+            ? (100.0 * (double)(info.guardCpuNs - self.prevGuardCpuNs) / dt) : 0.0;
+        self.appCpuPct = (appCpuNs >= self.prevAppCpuNs)
+            ? (100.0 * (double)(appCpuNs - self.prevAppCpuNs) / dt) : 0.0;
+        self.hasCpuSample = YES;
+    }
+    self.prevSampleNs = nowNs;
+    self.prevTsCpuNs = info.tailscaledCpuNs;
+    self.prevGuardCpuNs = info.guardCpuNs;
+    self.prevAppCpuNs = appCpuNs;
+}
+
+- (void)pollResourceStats {
+    if (self.statsPollingInFlight || self.daemonBusy) return;
+    self.statsPollingInFlight = YES;
+    __weak typeof(self) weakSelf = self;
+    [[TDHelperClient shared] getDaemonInfo:^(TDDaemonInfo *info) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.statsPollingInFlight = NO;
+        [self applyDaemonInfo:info];
+        NSIndexPath *ip = [NSIndexPath indexPathForRow:1 inSection:TDSettingsSectionDaemon];
+        if (self.tableView.window && [self.tableView numberOfSections] > TDSettingsSectionDaemon &&
+            [self.tableView numberOfRowsInSection:TDSettingsSectionDaemon] > 1) {
+            [UIView performWithoutAnimation:^{
+                [self.tableView reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+            }];
+        }
+    }];
 }
 
 - (void)scrollToAdvertiseExitNode {
@@ -131,16 +227,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 
     dispatch_group_enter(grp);
     [[TDHelperClient shared] getDaemonInfo:^(TDDaemonInfo *info) {
-        self.daemonRunning = info.running;
-        self.configuredPort = info.port;
-        self.tailscaledMemBytes = info.tailscaledMemBytes;
-        self.tailscaledUptimeSec = info.tailscaledUptimeSec;
-        self.guardMemBytes = info.guardMemBytes;
-        struct rusage_info_v2 ri;
-        memset(&ri, 0, sizeof(ri));
-        if (proc_pid_rusage(getpid(), RUSAGE_INFO_V2, (rusage_info_t *)&ri) == 0) {
-            self.appMemBytes = ri.ri_phys_footprint;
-        }
+        [self applyDaemonInfo:info];
         dispatch_group_leave(grp);
     }];
 
@@ -271,37 +358,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
             return cell;
         }
         if (indexPath.row == 1) {
-            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.text = TDLoc(@"field.resources");
-            NSMutableArray<NSString *> *parts = [NSMutableArray array];
-            if (self.tailscaledMemBytes > 0) {
-                [parts addObject:[NSString stringWithFormat:@"tailscaled %@", [TDFormatters formatBytes:(long long)self.tailscaledMemBytes]]];
-            }
-            if (self.guardMemBytes > 0) {
-                [parts addObject:[NSString stringWithFormat:@"%@ %@", TDLoc(@"field.route_guard_short"), [TDFormatters formatBytes:(long long)self.guardMemBytes]]];
-            }
-            if (self.appMemBytes > 0) {
-                [parts addObject:[NSString stringWithFormat:@"App %@", [TDFormatters formatBytes:(long long)self.appMemBytes]]];
-            }
-            cell.detailTextLabel.text = parts.count > 0 ? [parts componentsJoinedByString:@" · "] : @"—";
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-            cell.detailTextLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
-            if (self.tailscaledUptimeSec > 0) {
-                long sec = self.tailscaledUptimeSec;
-                NSString *up = nil;
-                if (sec < 60) up = [NSString stringWithFormat:@"%lds", sec];
-                else if (sec < 3600) up = [NSString stringWithFormat:@"%ldm", sec / 60];
-                else if (sec < 86400) up = [NSString stringWithFormat:@"%ldh %ldm", sec / 3600, (sec % 3600) / 60];
-                else up = [NSString stringWithFormat:@"%ldd %ldh", sec / 86400, (sec % 86400) / 3600];
-                UILabel *upLbl = [UILabel new];
-                upLbl.text = [NSString stringWithFormat:@"%@ %@", TDLoc(@"field.uptime"), up];
-                upLbl.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
-                upLbl.textColor = [UIColor secondaryLabelColor];
-                [upLbl sizeToFit];
-                cell.accessoryView = upLbl;
-            }
-            return cell;
+            return [self buildResourceCell];
         }
         if (indexPath.row == 2) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
@@ -381,6 +438,119 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
             cell.accessoryView = iv;
         }
     }
+    return cell;
+}
+
+- (UIView *)resourceRowWithName:(NSString *)name cpuPct:(double)cpuPct hasCpu:(BOOL)hasCpu memBytes:(unsigned long long)memBytes active:(BOOL)active {
+    UIView *row = [UIView new];
+    UILabel *nLbl = [UILabel new];
+    nLbl.text = name;
+    nLbl.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
+    nLbl.textColor = active ? [UIColor secondaryLabelColor] : [UIColor tertiaryLabelColor];
+    nLbl.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *cLbl = [UILabel new];
+    if (!active) cLbl.text = @"—";
+    else if (!hasCpu) cLbl.text = @"…";
+    else cLbl.text = [NSString stringWithFormat:@"%.1f%% CPU", cpuPct];
+    cLbl.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
+    cLbl.textColor = [UIColor secondaryLabelColor];
+    cLbl.textAlignment = NSTextAlignmentRight;
+    cLbl.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *mLbl = [UILabel new];
+    mLbl.text = (active && memBytes > 0) ? [TDFormatters formatBytes:(long long)memBytes] : @"—";
+    mLbl.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
+    mLbl.textColor = active ? [UIColor labelColor] : [UIColor tertiaryLabelColor];
+    mLbl.textAlignment = NSTextAlignmentRight;
+    mLbl.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [row addSubview:nLbl];
+    [row addSubview:cLbl];
+    [row addSubview:mLbl];
+    [NSLayoutConstraint activateConstraints:@[
+        [nLbl.leadingAnchor constraintEqualToAnchor:row.leadingAnchor],
+        [nLbl.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+        [mLbl.trailingAnchor constraintEqualToAnchor:row.trailingAnchor],
+        [mLbl.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+        [mLbl.widthAnchor constraintEqualToConstant:68],
+        [cLbl.trailingAnchor constraintEqualToAnchor:mLbl.leadingAnchor constant:-10],
+        [cLbl.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
+        [cLbl.widthAnchor constraintEqualToConstant:66],
+        [nLbl.trailingAnchor constraintLessThanOrEqualToAnchor:cLbl.leadingAnchor constant:-8],
+        [row.heightAnchor constraintEqualToConstant:21],
+    ]];
+    return row;
+}
+
+- (UITableViewCell *)buildResourceCell {
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+    UIView *cv = cell.contentView;
+
+    UILabel *titleLbl = [UILabel new];
+    titleLbl.text = TDLoc(@"field.resources");
+    titleLbl.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
+    titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    [cv addSubview:titleLbl];
+
+    UILabel *upLbl = [UILabel new];
+    if (self.tailscaledUptimeSec > 0) {
+        long sec = self.tailscaledUptimeSec;
+        NSString *up = nil;
+        if (sec < 60) up = [NSString stringWithFormat:@"%lds", sec];
+        else if (sec < 3600) up = [NSString stringWithFormat:@"%ldm", sec / 60];
+        else if (sec < 86400) up = [NSString stringWithFormat:@"%ldh %ldm", sec / 3600, (sec % 3600) / 60];
+        else up = [NSString stringWithFormat:@"%ldd %ldh", sec / 86400, (sec % 86400) / 3600];
+        upLbl.text = [NSString stringWithFormat:@"%@ %@", TDLoc(@"field.uptime"), up];
+    } else {
+        upLbl.text = @"";
+    }
+    upLbl.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
+    upLbl.textColor = [UIColor secondaryLabelColor];
+    upLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    [cv addSubview:upLbl];
+
+    UIView *sep = [UIView new];
+    sep.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35];
+    sep.translatesAutoresizingMaskIntoConstraints = NO;
+    [cv addSubview:sep];
+
+    UIStackView *stack = [UIStackView new];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 4;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [stack addArrangedSubview:[self resourceRowWithName:@"tailscaled"
+                                                 cpuPct:self.tsCpuPct
+                                                 hasCpu:self.hasCpuSample
+                                               memBytes:self.tailscaledMemBytes
+                                                 active:(self.tailscaledMemBytes > 0)]];
+    [stack addArrangedSubview:[self resourceRowWithName:TDLoc(@"field.route_guard_short")
+                                                 cpuPct:self.guardCpuPct
+                                                 hasCpu:self.hasCpuSample
+                                               memBytes:self.guardMemBytes
+                                                 active:(self.guardMemBytes > 0)]];
+    [stack addArrangedSubview:[self resourceRowWithName:@"TailDesk App"
+                                                 cpuPct:self.appCpuPct
+                                                 hasCpu:self.hasCpuSample
+                                               memBytes:self.appMemBytes
+                                                 active:(self.appMemBytes > 0)]];
+    [cv addSubview:stack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [titleLbl.topAnchor constraintEqualToAnchor:cv.topAnchor constant:11],
+        [titleLbl.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
+        [upLbl.centerYAnchor constraintEqualToAnchor:titleLbl.centerYAnchor],
+        [upLbl.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
+        [sep.topAnchor constraintEqualToAnchor:titleLbl.bottomAnchor constant:8],
+        [sep.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
+        [sep.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
+        [sep.heightAnchor constraintEqualToConstant:0.5],
+        [stack.topAnchor constraintEqualToAnchor:sep.bottomAnchor constant:8],
+        [stack.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
+        [stack.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
+        [stack.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-11],
+    ]];
     return cell;
 }
 

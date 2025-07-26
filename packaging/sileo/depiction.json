@@ -9,21 +9,21 @@
       "views": [
         {
           "class": "DepictionMarkdownView",
-          "markdown": "**TailDesk**\n\nRun Tailscale as a background service on jailbroken iOS without taking the single system VPN slot — so it stays online alongside other VPN apps.\n\nBuilt from upstream Tailscale (`v1.106.5`) with a small iOS patch series, paired with an automatic route watchdog and a standalone native control app."
+          "markdown": "**TailDesk**\n\nBackground Tailscale daemon and control app for jailbroken iOS, built from upstream Tailscale (`v1.106.5`) with a small iOS patch series.\n\nRuns without claiming the single iOS system VPN slot, so it stays online alongside other VPN apps."
         },
         {
           "class": "DepictionSeparatorView"
         },
         {
           "class": "DepictionMarkdownView",
-          "markdown": "### Highlights\n\n- **Coexists with Other VPN Apps**: Runs in the background without occupying the system VPN slot, leaving system DNS untouched\n- **Native Control App**: Manage connection state, devices, live Ping, multi-account profiles, QR login, memory usage, and live logs\n- **Two-Way Exit Node & Subnets**: Share your iPhone as an Exit Node or route traffic through another Exit Node, plus subnet routing\n- **Taildrop Transfers**: Send files or text snippets to any Tailnet peer and receive files in the built-in Inbox\n- **On-Device Network Diagnostics**: Inspect UDP, NAT type, and relay latencies directly on iPhone\n- **Multilingual**: Built-in 简体中文, English, and Русский; zero tweak injection"
+          "markdown": "### Features\n\n- Resident background daemon with automatic route restoration\n- Device list, live Ping, QR login, and multi-account switching\n- Exit Node (advertise and use) and subnet routes\n- Taildrop file and text snippet transfers\n- On-device `netcheck`, live CPU/memory stats, and logs\n- 简体中文, English, and Русский"
         },
         {
           "class": "DepictionSeparatorView"
         },
         {
           "class": "DepictionMarkdownView",
-          "markdown": "### Compatibility\n\n- Supports jailbroken iOS 15+ on arm64 / arm64e devices\n- Available for both `roothide` (`iphoneos-arm64e`) and `rootless` (`iphoneos-arm64`)\n- Login state is preserved across upgrades"
+          "markdown": "### Compatibility\n\n- Jailbroken iOS 15+ (`roothide` `iphoneos-arm64e` and `rootless` `iphoneos-arm64`)\n- System DNS is left untouched to avoid conflicting with other VPN apps\n- Login state is preserved across upgrades"
         },
         {
           "class": "DepictionTableButtonView",
@@ -39,14 +39,14 @@
       "views": [
         {
           "class": "DepictionMarkdownView",
-          "markdown": "### 0.2.0\n\n- Added standalone native control app (`TailDesk.app`) with Overview, Devices, Settings, and Logs\n- Added Taildrop inbox and file/text snippet sending\n- Added on-device Network Diagnostics, Global Exit Node selector, and live memory/uptime stats\n- Added live Ping, CIDR subnet route editor, multi-account switching, and QR code login\n- Added 简体中文, English, and Русский localization"
+          "markdown": "### 0.2.0\n\n- Added TailDesk control app (Overview, Devices, Settings, Logs)\n- Added Taildrop inbox and file/snippet sending\n- Added on-device `netcheck`, Global Exit Node selector, and live CPU/memory stats\n- Added live Ping, CIDR subnet route editor, multi-account switching, and QR login\n- Added 简体中文, English, and Русский localization"
         },
         {
           "class": "DepictionSeparatorView"
         },
         {
           "class": "DepictionMarkdownView",
-          "markdown": "### 0.1.0\n\n- Initial release: resident `tailscaled` daemon (`v1.106.5`) and automatic route guard for rootless and roothide"
+          "markdown": "### 0.1.0\n\n- Initial release: resident `tailscaled` daemon (`v1.106.5`) and route watchdog for rootless and roothide"
         }
       ]
     }

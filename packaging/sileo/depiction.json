@@ -9,21 +9,21 @@
       "views": [
         {
           "class": "DepictionMarkdownView",
-          "markdown": "**TailDesk**\n\nBackground Tailscale daemon and control app for jailbroken iOS, built from upstream Tailscale (`v1.106.5`) with a small iOS patch series.\n\nRuns without claiming the single iOS system VPN slot, so it stays online alongside other VPN apps."
+          "markdown": "**TailDesk**\n\nBackground Tailscale daemon and control app for iOS that runs alongside other VPN apps.\n\nBuilt from upstream Tailscale (`v1.106.5`) with a small iOS patch series and automatic route restoration across network changes."
         },
         {
           "class": "DepictionSeparatorView"
         },
         {
           "class": "DepictionMarkdownView",
-          "markdown": "### Features\n\n- Resident background daemon with automatic route restoration\n- Device list, live Ping, QR login, and multi-account switching\n- Exit Node (advertise and use) and subnet routes\n- Taildrop file and text snippet transfers\n- On-device `netcheck`, live CPU/memory stats, and logs\n- 简体中文, English, and Русский"
+          "markdown": "### Features\n\n- Resident background daemon with automatic route restoration\n- Device list, live Ping, QR login, and multi-account switching\n- Exit Node (advertise and use) and subnet routes\n- Taildrop file and text snippet transfers\n- On-device `netcheck`\n- 简体中文, English, and Русский"
         },
         {
           "class": "DepictionSeparatorView"
         },
         {
           "class": "DepictionMarkdownView",
-          "markdown": "### Compatibility\n\n- Jailbroken iOS 15+ (`roothide` `iphoneos-arm64e` and `rootless` `iphoneos-arm64`)\n- System DNS is left untouched to avoid conflicting with other VPN apps\n- Login state is preserved across upgrades"
+          "markdown": "### Requirements\n\n- Jailbroken iOS 15+ (`roothide` `iphoneos-arm64e` and `rootless` `iphoneos-arm64`)\n- System DNS is left untouched to avoid conflicting with other VPN apps\n- Login state is preserved across upgrades"
         },
         {
           "class": "DepictionTableButtonView",
@@ -39,7 +39,7 @@
       "views": [
         {
           "class": "DepictionMarkdownView",
-          "markdown": "### 0.2.0\n\n- Added TailDesk control app (Overview, Devices, Settings, Logs)\n- Added Taildrop inbox and file/snippet sending\n- Added on-device `netcheck`, Global Exit Node selector, and live CPU/memory stats\n- Added live Ping, CIDR subnet route editor, multi-account switching, and QR login\n- Added 简体中文, English, and Русский localization"
+          "markdown": "### 0.2.0\n\n- Added TailDesk control app (Overview, Devices, Settings, Logs)\n- Added Taildrop inbox and file/snippet sending\n- Added on-device `netcheck`, Global Exit Node selector, and live resource stats\n- Added live Ping, CIDR subnet route editor, multi-account switching, and QR login\n- Added 简体中文, English, and Русский localization"
         },
         {
           "class": "DepictionSeparatorView"

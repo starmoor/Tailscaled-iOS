@@ -2,22 +2,19 @@
 
 [English](#english)
 
-越狱 iOS 后台 Tailscale 服务与控制 App，基于官方 [tailscale/tailscale](https://github.com/tailscale/tailscale)（`v1.106.5`）打少量 iOS 补丁构建。
-
-它以系统后台进程运行，**不占用 iOS 唯一的系统 VPN 槽位**，可与其他 VPN 同时开启；切换 Wi-Fi / 蜂窝网络时自动维护组网路由。
+iOS 后台 Tailscale 服务与控制 App，与 VPN 可同时打开。基于官方 [tailscale/tailscale](https://github.com/tailscale/tailscale)（`v1.106.5`）打少量 iOS 补丁构建，切换 Wi-Fi / 蜂窝网络时自动维护组网路由。
 
 ## 支持的功能
 
-- 后台常驻运行，支持开机自启与手动启停、自定义监听端口
+- 后台常驻运行，支持开机自启、手动启停与自定义监听端口
 - 扫码 / 浏览器登录、多账号切换
 - 设备列表、实时 Ping、网络诊断（`netcheck`）
 - Exit Node（共享本机或作为客户端使用）、子网路由（接收与广播）
 - Taildrop 文件与文本互传
-- 进程资源占用查看与实时日志
 
-## 说明与限制
+## 环境要求与说明
 
-- 仅支持越狱 iOS 15+，提供 `roothide`（`iphoneos-arm64e`）与 `rootless`（`iphoneos-arm64`）两种包。
+- 需要越狱 iOS 15+，提供 `roothide`（`iphoneos-arm64e`）与 `rootless`（`iphoneos-arm64`）两种包。
 - 默认不接管系统 DNS，避免与其他 VPN 冲突；访问节点请直接使用 Tailscale IP，或在你的分流规则里自行处理域名。
 - 开启全局 Exit Node 时，请先关闭同样接管全局流量的其他 VPN。
 
@@ -31,20 +28,17 @@
 
 # English
 
-Background Tailscale daemon and control app for jailbroken iOS, built from upstream [tailscale/tailscale](https://github.com/tailscale/tailscale) (`v1.106.5`) with a small iOS patch series.
-
-Runs as a background service without claiming iOS's single system VPN slot, so it stays online alongside other VPN apps, with a route watchdog that restores Tailnet routes across network changes.
+Background Tailscale daemon and control app for iOS that runs alongside other VPN apps. Built from upstream [tailscale/tailscale](https://github.com/tailscale/tailscale) (`v1.106.5`) with a small iOS patch series and automatic route restoration across network changes.
 
 ## Supported Features
 
-- Resident daemon with start/stop/restart control and custom UDP port
+- Resident background daemon with start/stop/restart control and custom UDP port
 - Browser / QR code login and multi-account switching
 - Device list, live Ping, and on-device `netcheck`
 - Exit Node (advertise and use) and subnet routes (accept and advertise)
 - Taildrop file and text snippet transfers
-- Live CPU/memory stats and daemon logs
 
-## Notes & Limitations
+## Requirements & Notes
 
 - Requires jailbroken iOS 15+ (`roothide` `iphoneos-arm64e` or `rootless` `iphoneos-arm64`).
 - System DNS is intentionally not modified to avoid conflicting with other VPN apps. Use Tailscale IPs directly or configure DNS in your VPN rules.

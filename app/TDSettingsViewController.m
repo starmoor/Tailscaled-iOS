@@ -165,11 +165,12 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
         if (!self) return;
         self.statsPollingInFlight = NO;
         [self applyDaemonInfo:info];
-        NSIndexPath *ip = [NSIndexPath indexPathForRow:1 inSection:TDSettingsSectionDaemon];
+        NSIndexPath *ip0 = [NSIndexPath indexPathForRow:0 inSection:TDSettingsSectionDaemon];
+        NSIndexPath *ip1 = [NSIndexPath indexPathForRow:1 inSection:TDSettingsSectionDaemon];
         if (self.tableView.window && [self.tableView numberOfSections] > TDSettingsSectionDaemon &&
             [self.tableView numberOfRowsInSection:TDSettingsSectionDaemon] > 1) {
             [UIView performWithoutAnimation:^{
-                [self.tableView reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+                [self.tableView reloadRowsAtIndexPaths:@[ip0, ip1] withRowAnimation:UITableViewRowAnimationNone];
             }];
         }
     }];
@@ -352,7 +353,11 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
                 [sp startAnimating];
                 cell.accessoryView = sp;
             } else {
-                cell.accessoryView = [TDUI statusDotViewWithText:self.daemonRunning ? TDLoc(@"state.daemon_on") : TDLoc(@"state.daemon_off")
+                NSString *statusText = self.daemonRunning ? TDLoc(@"state.daemon_on") : TDLoc(@"state.daemon_off");
+                if (self.daemonRunning && self.tailscaledUptimeSec > 0) {
+                    statusText = [NSString stringWithFormat:@"%@ · %@", statusText, [self formattedUptime:self.tailscaledUptimeSec]];
+                }
+                cell.accessoryView = [TDUI statusDotViewWithText:statusText
                                                            color:self.daemonRunning ? [UIColor systemGreenColor] : [UIColor systemGrayColor]];
             }
             return cell;
@@ -441,19 +446,26 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     return cell;
 }
 
+- (NSString *)formattedUptime:(long)sec {
+    if (sec < 60) return [NSString stringWithFormat:@"%lds", sec];
+    if (sec < 3600) return [NSString stringWithFormat:@"%ldm", sec / 60];
+    if (sec < 86400) return [NSString stringWithFormat:@"%ldh %ldm", sec / 3600, (sec % 3600) / 60];
+    return [NSString stringWithFormat:@"%ldd %ldh", sec / 86400, (sec % 86400) / 3600];
+}
+
 - (UIView *)resourceRowWithName:(NSString *)name cpuPct:(double)cpuPct hasCpu:(BOOL)hasCpu memBytes:(unsigned long long)memBytes active:(BOOL)active {
     UIView *row = [UIView new];
     UILabel *nLbl = [UILabel new];
     nLbl.text = name;
     nLbl.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
-    nLbl.textColor = active ? [UIColor secondaryLabelColor] : [UIColor tertiaryLabelColor];
+    nLbl.textColor = active ? [UIColor labelColor] : [UIColor tertiaryLabelColor];
     nLbl.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *cLbl = [UILabel new];
     if (!active) cLbl.text = @"—";
     else if (!hasCpu) cLbl.text = @"…";
-    else cLbl.text = [NSString stringWithFormat:@"%.1f%% CPU", cpuPct];
-    cLbl.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
+    else cLbl.text = [NSString stringWithFormat:@"%.1f%%", cpuPct];
+    cLbl.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightRegular];
     cLbl.textColor = [UIColor secondaryLabelColor];
     cLbl.textAlignment = NSTextAlignmentRight;
     cLbl.translatesAutoresizingMaskIntoConstraints = NO;
@@ -473,10 +485,10 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
         [nLbl.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
         [mLbl.trailingAnchor constraintEqualToAnchor:row.trailingAnchor],
         [mLbl.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-        [mLbl.widthAnchor constraintEqualToConstant:68],
-        [cLbl.trailingAnchor constraintEqualToAnchor:mLbl.leadingAnchor constant:-10],
+        [mLbl.widthAnchor constraintEqualToConstant:72],
+        [cLbl.trailingAnchor constraintEqualToAnchor:mLbl.leadingAnchor constant:-12],
         [cLbl.centerYAnchor constraintEqualToAnchor:row.centerYAnchor],
-        [cLbl.widthAnchor constraintEqualToConstant:66],
+        [cLbl.widthAnchor constraintEqualToConstant:52],
         [nLbl.trailingAnchor constraintLessThanOrEqualToAnchor:cLbl.leadingAnchor constant:-8],
         [row.heightAnchor constraintEqualToConstant:21],
     ]];
@@ -488,28 +500,29 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     UIView *cv = cell.contentView;
 
-    UILabel *titleLbl = [UILabel new];
-    titleLbl.text = TDLoc(@"field.resources");
-    titleLbl.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
-    titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    [cv addSubview:titleLbl];
+    UILabel *hProc = [UILabel new];
+    hProc.text = TDLoc(@"field.proc_col");
+    hProc.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    hProc.textColor = [UIColor secondaryLabelColor];
+    hProc.translatesAutoresizingMaskIntoConstraints = NO;
 
-    UILabel *upLbl = [UILabel new];
-    if (self.tailscaledUptimeSec > 0) {
-        long sec = self.tailscaledUptimeSec;
-        NSString *up = nil;
-        if (sec < 60) up = [NSString stringWithFormat:@"%lds", sec];
-        else if (sec < 3600) up = [NSString stringWithFormat:@"%ldm", sec / 60];
-        else if (sec < 86400) up = [NSString stringWithFormat:@"%ldh %ldm", sec / 3600, (sec % 3600) / 60];
-        else up = [NSString stringWithFormat:@"%ldd %ldh", sec / 86400, (sec % 86400) / 3600];
-        upLbl.text = [NSString stringWithFormat:@"%@ %@", TDLoc(@"field.uptime"), up];
-    } else {
-        upLbl.text = @"";
-    }
-    upLbl.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightRegular];
-    upLbl.textColor = [UIColor secondaryLabelColor];
-    upLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    [cv addSubview:upLbl];
+    UILabel *hCpu = [UILabel new];
+    hCpu.text = @"CPU";
+    hCpu.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    hCpu.textColor = [UIColor secondaryLabelColor];
+    hCpu.textAlignment = NSTextAlignmentRight;
+    hCpu.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *hMem = [UILabel new];
+    hMem.text = TDLoc(@"field.mem_col");
+    hMem.font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    hMem.textColor = [UIColor secondaryLabelColor];
+    hMem.textAlignment = NSTextAlignmentRight;
+    hMem.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [cv addSubview:hProc];
+    [cv addSubview:hCpu];
+    [cv addSubview:hMem];
 
     UIView *sep = [UIView new];
     sep.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.35];
@@ -538,18 +551,22 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     [cv addSubview:stack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [titleLbl.topAnchor constraintEqualToAnchor:cv.topAnchor constant:11],
-        [titleLbl.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
-        [upLbl.centerYAnchor constraintEqualToAnchor:titleLbl.centerYAnchor],
-        [upLbl.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
-        [sep.topAnchor constraintEqualToAnchor:titleLbl.bottomAnchor constant:8],
+        [hProc.topAnchor constraintEqualToAnchor:cv.topAnchor constant:10],
+        [hProc.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
+        [hMem.centerYAnchor constraintEqualToAnchor:hProc.centerYAnchor],
+        [hMem.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
+        [hMem.widthAnchor constraintEqualToConstant:72],
+        [hCpu.centerYAnchor constraintEqualToAnchor:hProc.centerYAnchor],
+        [hCpu.trailingAnchor constraintEqualToAnchor:hMem.leadingAnchor constant:-12],
+        [hCpu.widthAnchor constraintEqualToConstant:52],
+        [sep.topAnchor constraintEqualToAnchor:hProc.bottomAnchor constant:6],
         [sep.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
         [sep.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
         [sep.heightAnchor constraintEqualToConstant:0.5],
-        [stack.topAnchor constraintEqualToAnchor:sep.bottomAnchor constant:8],
+        [stack.topAnchor constraintEqualToAnchor:sep.bottomAnchor constant:7],
         [stack.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
         [stack.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
-        [stack.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-11],
+        [stack.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-10],
     ]];
     return cell;
 }

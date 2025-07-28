@@ -238,6 +238,44 @@ static NSData *TDDecodeChunked(NSData *raw) {
     }];
 }
 
+- (void)disableCorpDNS:(nullable void (^)(NSError * _Nullable error))completion {
+    [self patchPrefs:@{@"CorpDNS": @NO, @"CorpDNSSet": @YES} completion:^(TDPrefs *prefs, NSError *error) {
+        if (completion) completion(error);
+    }];
+}
+
+- (void)startWithControlURL:(nullable NSString *)controlURL authKey:(nullable NSString *)authKey completion:(void (^)(NSError * _Nullable error))completion {
+    [self directRequestMethod:@"GET" path:@"/localapi/v0/prefs" timeout:5 completion:^(NSInteger code, NSData *body, NSError *error) {
+        NSMutableDictionary *prefs = [NSMutableDictionary dictionary];
+        if (!error && body.length > 0) {
+            id obj = [NSJSONSerialization JSONObjectWithData:body options:0 error:nil];
+            if ([obj isKindOfClass:[NSDictionary class]]) {
+                [prefs addEntriesFromDictionary:(NSDictionary *)obj];
+            }
+        }
+        prefs[@"CorpDNS"] = @NO;
+        prefs[@"WantRunning"] = @YES;
+        prefs[@"LoggedOut"] = @NO;
+        if (controlURL.length > 0) {
+            prefs[@"ControlURL"] = controlURL;
+        }
+        NSMutableDictionary *opts = [NSMutableDictionary dictionary];
+        opts[@"UpdatePrefs"] = prefs;
+        if (authKey.length > 0) {
+            opts[@"AuthKey"] = authKey;
+        }
+        NSError *jerr = nil;
+        NSData *reqBody = [NSJSONSerialization dataWithJSONObject:opts options:0 error:&jerr];
+        if (!reqBody) {
+            completion(jerr);
+            return;
+        }
+        [[TDHelperClient shared] localAPIWithMethod:@"POST" path:@"/localapi/v0/start" body:reqBody completion:^(NSInteger sc, NSData *respData, NSError *startErr) {
+            completion(startErr);
+        }];
+    }];
+}
+
 - (void)startLoginInteractive:(void (^)(NSError * _Nullable error))completion {
     [[TDHelperClient shared] localAPIWithMethod:@"POST" path:@"/localapi/v0/login-interactive" body:nil completion:^(NSInteger code, NSData *respData, NSError *error) {
         completion(error);
@@ -286,13 +324,9 @@ static NSData *TDDecodeChunked(NSData *raw) {
     }];
 }
 
-- (void)addProfile:(void (^)(NSError * _Nullable error))completion {
+- (void)createEmptyProfile:(void (^)(NSError * _Nullable error))completion {
     [[TDHelperClient shared] localAPIWithMethod:@"PUT" path:@"/localapi/v0/profiles/" body:nil completion:^(NSInteger code, NSData *respData, NSError *error) {
-        if (error) {
-            completion(error);
-            return;
-        }
-        [self startLoginInteractive:completion];
+        completion(error);
     }];
 }
 

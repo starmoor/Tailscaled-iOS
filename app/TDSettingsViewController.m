@@ -4,6 +4,7 @@
 #import "TDHelperClient.h"
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
+#import "TDLoginViewController.h"
 #import "TDModels.h"
 #import <mach/mach_time.h>
 #import <sys/resource.h>
@@ -36,6 +37,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
 @property (nonatomic, strong, nullable) TDPrefs *prefs;
 @property (nonatomic, copy) NSArray<TDProfile *> *profiles;
 @property (nonatomic, copy, nullable) NSString *currentProfileID;
+@property (nonatomic, copy, nullable) NSString *switchingProfileID;
 @property (nonatomic, assign) BOOL daemonRunning;
 @property (nonatomic, assign) BOOL daemonBusy;
 @property (nonatomic, assign) NSInteger configuredPort;
@@ -389,6 +391,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
     }
 
     if (indexPath.section == TDSettingsSectionAccounts) {
+        BOOL switching = (self.switchingProfileID.length > 0);
         if (indexPath.row < (NSInteger)self.profiles.count) {
             TDProfile *p = self.profiles[indexPath.row];
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
@@ -396,19 +399,34 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
             cell.detailTextLabel.text = p.tailnetName.length > 0 ? p.tailnetName : p.loginName;
             cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
             BOOL isCurrent = [p.profileID isEqualToString:self.currentProfileID];
-            cell.accessoryType = isCurrent ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+            BOOL isTarget = switching && [p.profileID isEqualToString:self.switchingProfileID];
+            if (isTarget) {
+                UIActivityIndicatorView *sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+                [sp startAnimating];
+                cell.accessoryView = sp;
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            } else if (switching) {
+                cell.textLabel.textColor = [UIColor tertiaryLabelColor];
+                cell.selectionStyle = UITableViewCellSelectionStyleNone;
+                cell.accessoryType = isCurrent ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+            } else {
+                cell.accessoryType = isCurrent ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+            }
             return cell;
         }
         if (indexPath.row == (NSInteger)self.profiles.count) {
             UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
             cell.textLabel.text = TDLoc(@"setting.add_account");
-            cell.textLabel.textColor = [UIColor systemBlueColor];
+            cell.textLabel.textColor = switching ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
             cell.imageView.image = [UIImage systemImageNamed:@"person.badge.plus"];
+            cell.imageView.tintColor = switching ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
+            cell.selectionStyle = switching ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
             return cell;
         }
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         cell.textLabel.text = TDLoc(@"setting.logout");
-        cell.textLabel.textColor = [UIColor systemRedColor];
+        cell.textLabel.textColor = switching ? [UIColor tertiaryLabelColor] : [UIColor systemRedColor];
+        cell.selectionStyle = switching ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
         return cell;
     }
 
@@ -694,21 +712,38 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
         return;
     }
     if (indexPath.section == TDSettingsSectionAccounts) {
+        if (self.switchingProfileID.length > 0) return;
         if (indexPath.row < (NSInteger)self.profiles.count) {
             TDProfile *p = self.profiles[indexPath.row];
             if (![p.profileID isEqualToString:self.currentProfileID]) {
+                self.switchingProfileID = p.profileID;
+                [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:TDSettingsSectionAccounts]
+                              withRowAnimation:UITableViewRowAnimationNone];
+                __weak typeof(self) weakSelf = self;
                 [[TDLocalAPIClient shared] switchProfile:p.profileID completion:^(NSError *error) {
-                    if (error) [TDUI presentError:error.localizedDescription from:self];
-                    else [self refreshData];
+                    __strong typeof(weakSelf) self = weakSelf;
+                    if (!self) return;
+                    self.switchingProfileID = nil;
+                    if (error) {
+                        [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:TDSettingsSectionAccounts]
+                                      withRowAnimation:UITableViewRowAnimationNone];
+                        [TDUI presentError:error.localizedDescription from:self];
+                    } else {
+                        [[TDLocalAPIClient shared] disableCorpDNS:nil];
+                        [TDUI showToast:TDLoc(@"toast.switched") inView:self.navigationController.view];
+                        [self refreshData];
+                    }
                 }];
             }
         } else if (indexPath.row == (NSInteger)self.profiles.count) {
-            [[TDLocalAPIClient shared] addProfile:^(NSError *error) {
-                if (error) [TDUI presentError:error.localizedDescription from:self];
-                else {
-                    self.tabBarController.selectedIndex = 0;
-                    [self refreshData];
-                }
+            __weak typeof(self) weakSelf = self;
+            BOOL hasCurrent = (self.currentProfileID.length > 0);
+            [TDLoginViewController presentFrom:self
+                              createNewProfile:hasCurrent
+                             previousProfileID:hasCurrent ? self.currentProfileID : nil
+                                initialAuthURL:nil
+                                    onFinished:^(BOOL loggedIn) {
+                [weakSelf refreshData];
             }];
         } else {
             [self confirmLogout];

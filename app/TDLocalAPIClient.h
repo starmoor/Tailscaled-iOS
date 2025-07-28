@@ -16,12 +16,14 @@ NS_ASSUME_NONNULL_BEGIN
 /* Privileged LocalAPI calls routed via setuid-root taildesk-helper (PermitWrite) */
 - (void)patchPrefs:(NSDictionary *)maskedPrefs completion:(void (^)(TDPrefs * _Nullable prefs, NSError * _Nullable error))completion;
 - (void)setWantRunning:(BOOL)running completion:(void (^)(NSError * _Nullable error))completion;
+- (void)disableCorpDNS:(nullable void (^)(NSError * _Nullable error))completion;
+- (void)startWithControlURL:(nullable NSString *)controlURL authKey:(nullable NSString *)authKey completion:(void (^)(NSError * _Nullable error))completion;
 - (void)startLoginInteractive:(void (^)(NSError * _Nullable error))completion;
 - (void)logout:(void (^)(NSError * _Nullable error))completion;
 
 - (void)fetchProfiles:(void (^)(NSArray<TDProfile *> * _Nullable profiles, NSString * _Nullable currentID, NSError * _Nullable error))completion;
 - (void)switchProfile:(NSString *)profileID completion:(void (^)(NSError * _Nullable error))completion;
-- (void)addProfile:(void (^)(NSError * _Nullable error))completion;
+- (void)createEmptyProfile:(void (^)(NSError * _Nullable error))completion;
 - (void)deleteProfile:(NSString *)profileID completion:(void (^)(NSError * _Nullable error))completion;
 
 /* Taildrop */

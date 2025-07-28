@@ -3,6 +3,7 @@
 #import "TDHelperClient.h"
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
+#import "TDLoginViewController.h"
 #import "TDModels.h"
 #import "TDNetcheckViewController.h"
 #import "TDSettingsViewController.h"
@@ -560,10 +561,8 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     switch (s) {
         case TDOverviewSectionHero:
             return 1;
-        case TDOverviewSectionAuth: {
-            if ([self.status.backendState isEqualToString:@"NeedsMachineAuth"]) return 1;
-            return self.status.authURL.length > 0 ? 4 : 1;
-        }
+        case TDOverviewSectionAuth:
+            return 1;
         case TDOverviewSectionThisDevice:
             return 4;
         case TDOverviewSectionHealth:
@@ -590,28 +589,11 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
             cell.accessoryView = [TDUI externalLinkAccessory];
             return cell;
         }
-        if (self.status.authURL.length == 0) {
-            cell.textLabel.text = TDLoc(@"action.login");
-            cell.textLabel.textColor = [UIColor systemBlueColor];
-            cell.imageView.image = [UIImage systemImageNamed:@"person.badge.key"];
-            return cell;
-        }
-        if (indexPath.row == 0) {
-            cell.textLabel.text = TDLoc(@"action.open_browser");
-            cell.textLabel.textColor = [UIColor systemBlueColor];
-            cell.imageView.image = [UIImage systemImageNamed:@"safari"];
-            cell.accessoryView = [TDUI externalLinkAccessory];
-        } else if (indexPath.row == 1) {
-            cell.textLabel.text = TDLoc(@"action.copy_link");
-            cell.imageView.image = [UIImage systemImageNamed:@"doc.on.doc"];
-        } else if (indexPath.row == 2) {
-            cell.textLabel.text = TDLoc(@"action.qr_code");
-            cell.imageView.image = [UIImage systemImageNamed:@"qrcode"];
-        } else {
-            cell.textLabel.text = TDLoc(@"action.cancel_login");
-            cell.textLabel.textColor = [UIColor systemRedColor];
-            cell.imageView.image = [UIImage systemImageNamed:@"xmark.circle"];
-        }
+        cell.textLabel.text = self.status.authURL.length > 0 ? TDLoc(@"login.continue") : TDLoc(@"action.login");
+        cell.textLabel.textColor = [UIColor systemBlueColor];
+        cell.imageView.image = [UIImage systemImageNamed:@"person.badge.key"];
+        cell.imageView.tintColor = [UIColor systemBlueColor];
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return cell;
     }
 
@@ -753,23 +735,14 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
             [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://login.tailscale.com/admin/machines"] options:@{} completionHandler:nil];
             return;
         }
-        if (self.status.authURL.length == 0) {
-            [[TDLocalAPIClient shared] startLoginInteractive:^(NSError *error) {
-                if (error) [TDUI presentError:error.localizedDescription from:self];
-                else [self refreshNow];
-            }];
-            return;
-        }
-        if (indexPath.row == 0) {
-            NSURL *url = [NSURL URLWithString:self.status.authURL];
-            if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-        } else if (indexPath.row == 1) {
-            [TDUI copyText:self.status.authURL inView:self.navigationController.view];
-        } else if (indexPath.row == 2) {
-            [TDUI presentQRCodeForURL:self.status.authURL from:self];
-        } else {
-            [self cancelPendingLogin];
-        }
+        __weak typeof(self) weakSelf = self;
+        [TDLoginViewController presentFrom:self
+                          createNewProfile:NO
+                         previousProfileID:nil
+                            initialAuthURL:self.status.authURL
+                                onFinished:^(BOOL loggedIn) {
+            [weakSelf refreshNow];
+        }];
         return;
     }
 
@@ -817,28 +790,6 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
             [self presentViewController:ac animated:YES completion:nil];
         }
     }
-}
-
-- (void)cancelPendingLogin {
-    [[TDLocalAPIClient shared] fetchProfiles:^(NSArray<TDProfile *> *profiles, NSString *currentID, NSError *error) {
-        TDProfile *fallback = nil;
-        for (TDProfile *p in profiles) {
-            if (![p.profileID isEqualToString:currentID]) {
-                fallback = p;
-                break;
-            }
-        }
-        if (fallback) {
-            [[TDLocalAPIClient shared] switchProfile:fallback.profileID completion:^(NSError *e) {
-                if (e) [TDUI presentError:e.localizedDescription from:self];
-                else [self refreshNow];
-            }];
-        } else {
-            [[TDLocalAPIClient shared] setWantRunning:NO completion:^(NSError *e) {
-                [self refreshNow];
-            }];
-        }
-    }];
 }
 
 - (void)runDaemonAction:(NSString *)action {

@@ -37,6 +37,7 @@ static inline NSString *TDLoc(NSString *key) {
 + (void)copyText:(NSString *)text inView:(UIView *)view;
 + (nullable UIImage *)qrImageForString:(NSString *)text size:(CGFloat)size;
 + (void)presentQRCodeForURL:(NSString *)urlString from:(UIViewController *)vc;
++ (NSString *)friendlyErrorMessage:(NSString *)raw;
 + (void)presentError:(NSString *)message from:(UIViewController *)vc;
 + (void)presentInfoTitle:(NSString *)title message:(NSString *)message from:(UIViewController *)vc;
 

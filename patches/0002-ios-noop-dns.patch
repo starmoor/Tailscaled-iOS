@@ -1,6 +1,22 @@
+diff --git a/net/dns/manager.go b/net/dns/manager.go
+index ad95c51..e9828d9 100644
+--- a/net/dns/manager.go
++++ b/net/dns/manager.go
+@@ -473,7 +473,8 @@ func (m *Manager) compileConfig(cfg Config) (rcfg resolver.Config, ocfg OSConfig
+ 			}
+ 			return resolver.Config{}, OSConfig{}, err
+ 		}
+-		canScopeWithoutBase := !isSandboxedApple && (isNoopManager(m.os) || supportsSplitDNS) ||
++		canScopeWithoutBase := isNoopManager(m.os) ||
++			!isSandboxedApple && supportsSplitDNS ||
+ 			isIOS && supportsSplitDNS && scopeApple
+ 		if canScopeWithoutBase && err == ErrGetBaseConfigNotSupported {
+ 			// Some managers have no base config by construction. Apple Mode B
+diff --git a/net/dns/manager_darwin.go b/net/dns/manager_darwin.go
+index a93a131..3e09ea0 100644
 --- a/net/dns/manager_darwin.go
 +++ b/net/dns/manager_darwin.go
-@@ -9,6 +9,7 @@ import (
+@@ -9,6 +9,7 @@
  	"io/fs"
  	"os"
  	"os/exec"
@@ -8,7 +24,7 @@
  	"strconv"
  	"strings"
  
-@@ -27,6 +28,9 @@ import (
+@@ -27,6 +28,9 @@
  //
  // The health tracker, bus and the knobs may be nil and are ignored on this platform.
  func NewOSConfigurator(logf logger.Logf, _ *health.Tracker, _ *eventbus.Bus, _ policyclient.Client, _ *controlknobs.Knobs, ifName string) (OSConfigurator, error) {

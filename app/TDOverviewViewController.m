@@ -616,12 +616,12 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 
     if (s == TDOverviewSectionHealth) {
         UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.textLabel.text = self.status.health[indexPath.row];
         cell.textLabel.numberOfLines = 0;
         cell.textLabel.font = [UIFont systemFontOfSize:13];
         cell.imageView.image = [UIImage systemImageNamed:@"exclamationmark.triangle.fill"];
         cell.imageView.tintColor = [UIColor systemOrangeColor];
+        cell.accessoryView = [TDUI copyAccessoryWithTarget:self action:@selector(onCopyHealthWarning:) tag:indexPath.row];
         return cell;
     }
 
@@ -714,6 +714,12 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     }
 }
 
+- (void)onCopyHealthWarning:(UIButton *)sender {
+    if (sender.tag >= 0 && sender.tag < (NSInteger)self.status.health.count) {
+        [TDUI copyText:self.status.health[sender.tag] inView:self.navigationController.view];
+    }
+}
+
 - (void)onToggleConnect:(UISwitch *)sender {
     if (self.pendingAction != TDPendingNone) return;
     BOOL target = sender.isOn;
@@ -750,6 +756,13 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
         NSString *val = [self deviceFieldValueAtRow:indexPath.row];
         if (val.length > 0) {
             [TDUI copyText:val inView:self.navigationController.view];
+        }
+        return;
+    }
+
+    if (s == TDOverviewSectionHealth) {
+        if (indexPath.row < (NSInteger)self.status.health.count) {
+            [TDUI copyText:self.status.health[indexPath.row] inView:self.navigationController.view];
         }
         return;
     }

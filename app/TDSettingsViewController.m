@@ -756,7 +756,7 @@ typedef NS_ENUM(NSInteger, TDSwitchTag) {
         else if (indexPath.row == 2) {
             [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://login.tailscale.com/admin"] options:@{} completionHandler:nil];
         } else if (indexPath.row == 3) {
-            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://github.com/starmoor/taildesk"] options:@{} completionHandler:nil];
+            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://github.com/starmoor/tailscaled-ios"] options:@{} completionHandler:nil];
         } else if (indexPath.row == 4) {
             [self checkForUpdates];
         }

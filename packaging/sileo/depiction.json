@@ -28,7 +28,7 @@
         {
           "class": "DepictionTableButtonView",
           "title": "Project Page (GitHub)",
-          "action": "https://github.com/starmoor/taildesk",
+          "action": "https://github.com/starmoor/tailscaled-ios",
           "openExternal": true
         }
       ]

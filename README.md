@@ -1,8 +1,8 @@
-# TailDesk
+# tailscaled for iOS
 
 [English](#english)
 
-iOS 后台 Tailscale 服务与控制 App，与 VPN 可同时打开。基于官方 [tailscale/tailscale](https://github.com/tailscale/tailscale)（`v1.106.5`）打少量 iOS 补丁构建，切换 Wi-Fi / 蜂窝网络时自动维护组网路由。
+iOS 后台 Tailscale 服务与控制 App（TailDesk），与 VPN 可同时打开。基于官方 [tailscale/tailscale](https://github.com/tailscale/tailscale)（`v1.106.5`）打少量 iOS 补丁构建，切换 Wi-Fi / 蜂窝网络时自动维护组网路由。
 
 ## 支持的功能
 
@@ -28,7 +28,7 @@ iOS 后台 Tailscale 服务与控制 App，与 VPN 可同时打开。基于官�
 
 # English
 
-Background Tailscale daemon and control app for iOS that runs alongside other VPN apps. Built from upstream [tailscale/tailscale](https://github.com/tailscale/tailscale) (`v1.106.5`) with a small iOS patch series and automatic route restoration across network changes.
+Background Tailscale daemon and control app (TailDesk) for iOS that runs alongside other VPN apps. Built from upstream [tailscale/tailscale](https://github.com/tailscale/tailscale) (`v1.106.5`) with a small iOS patch series and automatic route restoration across network changes.
 
 ## Supported Features
 
@@ -77,5 +77,5 @@ Outputs `.deb` packages under `dist/`.
 
 ## License
 
-- TailDesk code and patches: [MIT](LICENSE)
+- Tailscaled-iOS & TailDesk code and patches: [MIT](LICENSE)
 - Upstream Tailscale (`v1.106.5`): BSD 3-Clause — see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES)

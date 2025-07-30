@@ -20,6 +20,9 @@
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.files = @[];
 
+    NSString *inboxDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"taildrop-inbox"];
+    [[NSFileManager defaultManager] removeItemAtPath:inboxDir error:nil];
+
     UIRefreshControl *rc = [UIRefreshControl new];
     [rc addTarget:self action:@selector(refreshFiles) forControlEvents:UIControlEventValueChanged];
     self.refreshControl = rc;
@@ -63,12 +66,25 @@
 
 - (NSString *)iconNameForFilename:(NSString *)name {
     NSString *ext = name.pathExtension.lowercaseString;
-    if ([@[@"jpg", @"jpeg", @"png", @"heic", @"gif", @"webp"] containsObject:ext]) return @"photo";
-    if ([@[@"mp4", @"mov", @"mkv", @"m4v"] containsObject:ext]) return @"film";
-    if ([@[@"mp3", @"m4a", @"wav", @"flac"] containsObject:ext]) return @"waveform";
-    if ([@[@"zip", @"tar", @"gz", @"7z", @"rar"] containsObject:ext]) return @"doc.zipper";
-    if ([@[@"pdf"] containsObject:ext]) return @"doc.richtext";
-    if ([@[@"txt", @"md", @"json", @"log", @"yaml", @"yml"] containsObject:ext]) return @"doc.text";
+    static NSSet<NSString *> *imgExts = nil;
+    static NSSet<NSString *> *vidExts = nil;
+    static NSSet<NSString *> *audExts = nil;
+    static NSSet<NSString *> *arcExts = nil;
+    static NSSet<NSString *> *txtExts = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        imgExts = [NSSet setWithArray:@[@"jpg", @"jpeg", @"png", @"heic", @"gif", @"webp"]];
+        vidExts = [NSSet setWithArray:@[@"mp4", @"mov", @"mkv", @"m4v"]];
+        audExts = [NSSet setWithArray:@[@"mp3", @"m4a", @"wav", @"flac"]];
+        arcExts = [NSSet setWithArray:@[@"zip", @"tar", @"gz", @"7z", @"rar"]];
+        txtExts = [NSSet setWithArray:@[@"txt", @"md", @"json", @"log", @"yaml", @"yml"]];
+    });
+    if ([imgExts containsObject:ext]) return @"photo";
+    if ([vidExts containsObject:ext]) return @"film";
+    if ([audExts containsObject:ext]) return @"waveform";
+    if ([arcExts containsObject:ext]) return @"doc.zipper";
+    if ([ext isEqualToString:@"pdf"]) return @"doc.richtext";
+    if ([txtExts containsObject:ext]) return @"doc.text";
     return @"doc";
 }
 
@@ -115,9 +131,14 @@
 }
 
 - (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (editingStyle != UITableViewCellEditingStyleDelete || indexPath.row >= (NSInteger)self.files.count) return;
+    if (self.busy || editingStyle != UITableViewCellEditingStyleDelete || indexPath.row >= (NSInteger)self.files.count) return;
     TDWaitingFile *f = self.files[indexPath.row];
+    self.busy = YES;
+    __weak typeof(self) weakSelf = self;
     [[TDLocalAPIClient shared] deleteWaitingFile:f.name completion:^(NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.busy = NO;
         if (error) [TDUI presentError:error.localizedDescription from:self];
         else [self refreshFiles];
     }];
@@ -135,7 +156,10 @@
 
     NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"taildrop-inbox"];
     [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-    NSString *safeBase = f.name.lastPathComponent;
+    NSString *safeBase = [f.name.lastPathComponent stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (safeBase.length == 0 || [safeBase isEqualToString:@"."] || [safeBase isEqualToString:@".."] || [safeBase containsString:@"/"]) {
+        safeBase = [NSString stringWithFormat:@"taildrop-%@.bin", [NSUUID UUID].UUIDString];
+    }
     NSString *destPath = [dir stringByAppendingPathComponent:safeBase];
     [[NSFileManager defaultManager] removeItemAtPath:destPath error:nil];
 
@@ -145,6 +169,7 @@
         if (!self) return;
         self.busy = NO;
         if (error) {
+            [[NSFileManager defaultManager] removeItemAtPath:destPath error:nil];
             [TDUI presentError:error.localizedDescription from:self];
             return;
         }
@@ -162,6 +187,9 @@
 
 - (void)presentShareSheetForURL:(NSURL *)fileURL sourceIndexPath:(nullable NSIndexPath *)indexPath {
     UIActivityViewController *avc = [[UIActivityViewController alloc] initWithActivityItems:@[fileURL] applicationActivities:nil];
+    avc.completionWithItemsHandler = ^(UIActivityType _Nullable activityType, BOOL completed, NSArray * _Nullable returnedItems, NSError * _Nullable activityError) {
+        [[NSFileManager defaultManager] removeItemAtURL:fileURL error:nil];
+    };
     if (indexPath) {
         UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:indexPath];
         avc.popoverPresentationController.sourceView = cell ?: self.view;
@@ -228,10 +256,12 @@
         [TDUI showToast:TDLoc(@"toast.copied") inView:weakNav.view];
     }] forControlEvents:UIControlEventTouchUpInside];
 
+    __weak UIButton *weakShareBtn = shareBtn;
     [shareBtn addAction:[UIAction actionWithHandler:^(__kindof UIAction * _Nonnull action) {
+        UIButton *btn = weakShareBtn;
         UIActivityViewController *avc = [[UIActivityViewController alloc] initWithActivityItems:@[fileURL] applicationActivities:nil];
-        avc.popoverPresentationController.sourceView = shareBtn;
-        avc.popoverPresentationController.sourceRect = shareBtn.bounds;
+        avc.popoverPresentationController.sourceView = btn ?: weakNav.view;
+        avc.popoverPresentationController.sourceRect = btn ? btn.bounds : weakNav.view.bounds;
         [weakNav presentViewController:avc animated:YES completion:nil];
     }] forControlEvents:UIControlEventTouchUpInside];
 

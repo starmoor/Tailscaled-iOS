@@ -10,10 +10,10 @@
 | `patches/0001-ios-bsd-router.patch` | 修复上游 `router_userspace_bsd.go` 在 `GOOS=ios` 下跳过 ULA 路由、误用 `route del` 以及 `/0` 默认路由冲突问题（拆分为 `/1` 双路由以支持全局 Exit Node） |
 | `patches/0002-ios-noop-dns.patch` | 在 `GOOS=ios` 下让 `net/dns.NewOSConfigurator` 返回 `NewNoopManager()`，避免调用不存在的 `/usr/sbin/scutil` 并保护代理 App Fake-IP DNS |
 | `patches/0003-ios-daemon-exitnode-compat.patch` | 适配 iOS `utun` 默认名、开启 netstack Exit Node 路由、绕开空 `/etc/resolv.conf` DNS 解析、启用 `LOCAL_PEERCRED` 允许非 root 读取 `tailscaled.sock` |
-| `watchdog/main.c` | 原生 C 路由守护 `tailscale-route-guard`，订阅 `com.apple.system.config.network_change`，防抖后校验并恢复 `100.64.0.0/10` 与 `fd7a:115c:a1e0::/48` 内核路由 |
-| `helper/taildesk-helper.c` | setuid-root 提权助手，按白名单执行 LaunchDaemon 启停、路由修复、端口配置、日志读取、`netcheck`、Taildrop 文件流式收发以及需 root `PermitWrite` 权限的 `localapi` 写请求 |
-| `daemon/` | LaunchDaemon plist、wrapper 脚本与 `tailscale` / `tailscale-ios` CLI 封装 |
-| `app/` | 纯 ObjC/UIKit 原生 iOS App（`TailDesk.app`）：直连 Unix socket `localapi` 读取状态、DERP 映射与 Ping，经 `taildesk-helper` 执行写操作、Taildrop、网络诊断与守护进程管理 |
+| `watchdog/main.c` | 原生 C 路由守护 `tailscale-route-guard`，订阅 `com.apple.system.config.network_change`，防抖后校验并恢复 `100.64.0.0/10` 与 `fd7a:115c:a1e0::/48` 内核路由；支持 `--once`（明确退出码）与 `--json` 结构化输出 |
+| `helper/` | setuid-root 提权助手 `taildesk-helper`（`taildesk-helper.c` 入口调度、`helper_sys.c` 守护进程/端口/资源/日志/netcheck、`helper_http.c` Unix socket `localapi` 与按调用者权限降权打开文件的 Taildrop 流式收发） |
+| `daemon/` | LaunchDaemon plist、wrapper 脚本（含启动日志大小上限裁剪）与 `tailscale` / `tailscale-ios` CLI 封装（含 `info` JSON 与 `guard-logs`） |
+| `app/` | 纯 ObjC/UIKit 原生 iOS App（`TailDesk.app`）：核心层（`TDPaths`、`TDModels`、`TDLocalAPIClient`、`TDHelperClient`、`TDPreferences`、`TDUI`、`TDLocalization`）与独立视图/组件（`TDOverviewViewController`/`TDOverviewHeroCell`、`TDDevicesViewController`/`TDPeerDetailViewController`、`TDExitNodeViewController`、`TDLoginViewController`、`TDSettingsViewController`/`TDResourceMonitor`/`TDUpdateChecker`/`TDSettingsDialogs`、`TDCIDRInputViewController`、`TDLogsViewController`、`TDNetcheckViewController`、`TDTaildropViewController`） |
 | `entitlements/tailscale-ios.plist` | roothide 四件套 entitlements（`platform-application`、`no-sandbox`、`AppBundles`、`AppDataContainers`） |
 | `packaging/build-deb.sh` | 构建 `rootless`（`iphoneos-arm64`）与 `roothide`（`iphoneos-arm64e`）双架构 `.deb`，`postinst`/`postrm` 负责重签、注册 `uicache` 与托管 LaunchDaemon |
 | `packaging/sileo/depiction.json` | Sileo 原生介绍页配置 |

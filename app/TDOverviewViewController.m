@@ -1,4 +1,5 @@
 #import "TDOverviewViewController.h"
+#import "TDDevicesViewController.h"
 #import "TDExitNodeViewController.h"
 #import "TDHelperClient.h"
 #import "TDLocalAPIClient.h"
@@ -6,6 +7,7 @@
 #import "TDLoginViewController.h"
 #import "TDModels.h"
 #import "TDNetcheckViewController.h"
+#import "TDOverviewHeroCell.h"
 #import "TDSettingsViewController.h"
 #import "TDTaildropViewController.h"
 
@@ -26,10 +28,19 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     TDPendingStoppingDaemon,
 };
 
+static void TDConfigureActionCell(UITableViewCell *cell, NSString *title, NSString *icon, UIColor *textColor, UIColor *iconColor, BOOL disabled) {
+    cell.textLabel.text = title;
+    cell.textLabel.textColor = disabled ? [UIColor tertiaryLabelColor] : textColor;
+    cell.imageView.image = [UIImage systemImageNamed:icon];
+    cell.imageView.tintColor = disabled ? [UIColor tertiaryLabelColor] : iconColor;
+    cell.selectionStyle = disabled ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
+}
+
 @interface TDOverviewViewController ()
 @property (nonatomic, strong, nullable) TDStatus *status;
 @property (nonatomic, strong, nullable) TDPrefs *prefs;
 @property (nonatomic, assign) BOOL daemonReachable;
+@property (nonatomic, assign) BOOL refreshInFlight;
 @property (nonatomic, assign) TDPendingAction pendingAction;
 @property (nonatomic, assign) NSInteger transitionTicks;
 @property (nonatomic, assign) NSInteger waitingFilesCount;
@@ -39,30 +50,21 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 
 @implementation TDOverviewViewController
 
-- (instancetype)init {
-    return [super initWithStyle:UITableViewStyleInsetGrouped];
-}
+- (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.navigationItem.title = @"TailDesk";
+    [self.tableView registerClass:[TDOverviewHeroCell class] forCellReuseIdentifier:@"HeroCell"];
 
     UIRefreshControl *rc = [UIRefreshControl new];
     [rc addTarget:self action:@selector(refreshNow) forControlEvents:UIControlEventValueChanged];
     self.refreshControl = rc;
 
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(onSettingsChanged)
-                                                 name:TDSettingsDidChangeNotification
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(stopPolling)
-                                                 name:UIApplicationDidEnterBackgroundNotification
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(startPolling)
-                                                 name:UIApplicationWillEnterForegroundNotification
-                                               object:nil];
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserver:self selector:@selector(onSettingsChanged) name:TDSettingsDidChangeNotification object:nil];
+    [nc addObserver:self selector:@selector(stopPolling) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [nc addObserver:self selector:@selector(onWillEnterForeground) name:UIApplicationWillEnterForegroundNotification object:nil];
 }
 
 - (void)dealloc {
@@ -71,48 +73,42 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     [self stopTransitionPolling];
 }
 
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    [self refreshNow];
-    [self startPolling];
-}
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshNow]; }
+- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; [self startPolling]; }
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
     [self stopPolling];
     [self stopTransitionPolling];
+    self.pendingAction = TDPendingNone;
+    self.transitionTicks = 0;
 }
 
-- (void)onSettingsChanged {
-    [self.tableView reloadData];
+- (void)onSettingsChanged { [self.tableView reloadData]; }
+
+- (void)onWillEnterForeground {
+    if (!self.view.window) return;
+    [self refreshNow];
+    [self startPolling];
 }
 
 - (void)startPolling {
+    if (!self.view.window) return;
     [self stopPolling];
     __weak typeof(self) weakSelf = self;
     self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer * _Nonnull t) {
-        if (weakSelf.pendingAction == TDPendingNone) {
-            [weakSelf refreshSilently];
-        }
+        if (weakSelf.pendingAction == TDPendingNone) [weakSelf refreshSilently];
     }];
 }
 
-- (void)stopPolling {
-    [self.pollTimer invalidate];
-    self.pollTimer = nil;
-}
-
-- (void)stopTransitionPolling {
-    [self.transitionTimer invalidate];
-    self.transitionTimer = nil;
-}
+- (void)stopPolling { [self.pollTimer invalidate]; self.pollTimer = nil; }
+- (void)stopTransitionPolling { [self.transitionTimer invalidate]; self.transitionTimer = nil; }
 
 - (void)beginTransition:(TDPendingAction)action {
     self.pendingAction = action;
     self.transitionTicks = 0;
     [self stopTransitionPolling];
     [self.tableView reloadData];
-
     __weak typeof(self) weakSelf = self;
     self.transitionTimer = [NSTimer scheduledTimerWithTimeInterval:0.45 repeats:YES block:^(NSTimer * _Nonnull t) {
         [weakSelf pollTransitionStep];
@@ -128,14 +124,9 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 
 - (void)pollTransitionStep {
     self.transitionTicks++;
-    if (self.transitionTicks > 26) {
-        [self endTransition];
-        return;
-    }
-    /* For restart, wait ~0.9s before trusting a live socket so we don't match the dying instance */
-    if (self.pendingAction == TDPendingRestartingDaemon && self.transitionTicks < 2) {
-        return;
-    }
+    if (self.transitionTicks > 26) { [self endTransition]; return; }
+    if (self.pendingAction == TDPendingRestartingDaemon && self.transitionTicks < 2) return;
+
     TDPendingAction expected = self.pendingAction;
     __weak typeof(self) weakSelf = self;
     [[TDLocalAPIClient shared] fetchStatus:^(TDStatus *status, NSError *error) {
@@ -145,25 +136,16 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
         BOOL reachable = (!error && status != nil);
         NSString *state = status.backendState ?: @"";
         BOOL done = NO;
-        switch (expected) {
-            case TDPendingConnecting:
-                done = reachable && ([state isEqualToString:@"Running"] ||
-                                     [state isEqualToString:@"NeedsLogin"] ||
-                                     [state isEqualToString:@"NeedsMachineAuth"]);
-                break;
-            case TDPendingDisconnecting:
-                done = reachable && [state isEqualToString:@"Stopped"];
-                break;
-            case TDPendingStartingDaemon:
-            case TDPendingRestartingDaemon:
-                done = reachable && state.length > 0 && ![state isEqualToString:@"Starting"];
-                break;
-            case TDPendingStoppingDaemon:
-                done = !reachable;
-                break;
-            default:
-                done = YES;
-                break;
+        if (expected == TDPendingConnecting) {
+            done = reachable && ([state isEqualToString:@"Running"] || [state isEqualToString:@"NeedsLogin"] || [state isEqualToString:@"NeedsMachineAuth"]);
+        } else if (expected == TDPendingDisconnecting) {
+            done = reachable && [state isEqualToString:@"Stopped"];
+        } else if (expected == TDPendingStartingDaemon || expected == TDPendingRestartingDaemon) {
+            done = reachable && state.length > 0 && ![state isEqualToString:@"Starting"];
+        } else if (expected == TDPendingStoppingDaemon) {
+            done = !reachable;
+        } else {
+            done = YES;
         }
         if (done) {
             self.daemonReachable = reachable;
@@ -175,6 +157,7 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 }
 
 - (void)refreshNow {
+    if (self.pendingAction != TDPendingNone) { [self.refreshControl endRefreshing]; return; }
     [self refreshSilently];
     __weak typeof(self) weakSelf = self;
     [[TDLocalAPIClient shared] fetchWaitingFiles:^(NSArray<TDWaitingFile *> *files, NSError *error) {
@@ -189,11 +172,19 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 }
 
 - (void)refreshSilently {
+    if (self.refreshInFlight || self.pendingAction != TDPendingNone) return;
+    self.refreshInFlight = YES;
     __weak typeof(self) weakSelf = self;
     [[TDLocalAPIClient shared] fetchStatus:^(TDStatus *status, NSError *error) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
+        if (self.pendingAction != TDPendingNone) {
+            self.refreshInFlight = NO;
+            [self.refreshControl endRefreshing];
+            return;
+        }
         if (error || !status) {
+            self.refreshInFlight = NO;
             self.daemonReachable = NO;
             self.status = nil;
             self.prefs = nil;
@@ -204,26 +195,24 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
         self.daemonReachable = YES;
         self.status = status;
         [[TDLocalAPIClient shared] fetchPrefs:^(TDPrefs *prefs, NSError *pErr) {
-            self.prefs = prefs;
-            [self.refreshControl endRefreshing];
-            [self.tableView reloadData];
+            __strong typeof(weakSelf) s2 = weakSelf;
+            if (!s2) return;
+            s2.refreshInFlight = NO;
+            if (s2.pendingAction != TDPendingNone) { [s2.refreshControl endRefreshing]; return; }
+            if (!pErr && prefs) s2.prefs = prefs;
+            [s2.refreshControl endRefreshing];
+            [s2.tableView reloadData];
         }];
     }];
 }
 
-#pragma mark - Dynamic Sections
+#pragma mark - Dynamic Sections & Helpers
 
 - (NSArray<NSNumber *> *)activeSections {
     NSMutableArray<NSNumber *> *secs = [NSMutableArray arrayWithObject:@(TDOverviewSectionHero)];
-    if (self.daemonReachable && [self needsAuthBanner]) {
-        [secs addObject:@(TDOverviewSectionAuth)];
-    }
-    if (self.daemonReachable && self.status.selfPeer) {
-        [secs addObject:@(TDOverviewSectionThisDevice)];
-    }
-    if (self.daemonReachable && self.status.health.count > 0) {
-        [secs addObject:@(TDOverviewSectionHealth)];
-    }
+    if (self.daemonReachable && [self needsAuthBanner]) [secs addObject:@(TDOverviewSectionAuth)];
+    if (self.daemonReachable && self.status.selfPeer) [secs addObject:@(TDOverviewSectionThisDevice)];
+    if (self.daemonReachable && self.status.health.count > 0) [secs addObject:@(TDOverviewSectionHealth)];
     [secs addObject:@(TDOverviewSectionActions)];
     return secs;
 }
@@ -257,9 +246,7 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     if (!self.daemonReachable) return [UIColor systemGrayColor];
     NSString *s = self.status.backendState;
     if ([s isEqualToString:@"Running"]) return [UIColor systemGreenColor];
-    if ([s isEqualToString:@"NeedsLogin"] || [s isEqualToString:@"NeedsMachineAuth"] || [s isEqualToString:@"Starting"]) {
-        return [UIColor systemOrangeColor];
-    }
+    if ([s isEqualToString:@"NeedsLogin"] || [s isEqualToString:@"NeedsMachineAuth"] || [s isEqualToString:@"Starting"]) return [UIColor systemOrangeColor];
     return [UIColor systemRedColor];
 }
 
@@ -272,281 +259,45 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     return me.dnsName ?: @"";
 }
 
-#pragma mark - Hero Status Card Cell
-
-- (UITableViewCell *)buildHeroCell {
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-
-    UIView *dot = [UIView new];
-    dot.backgroundColor = [self stateColor];
-    dot.layer.cornerRadius = 5;
-    dot.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UILabel *stateLbl = [UILabel new];
-    stateLbl.text = [self stateDisplayText];
-    stateLbl.font = [UIFont systemFontOfSize:20 weight:UIFontWeightBold];
-    stateLbl.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UILabel *subLbl = [UILabel new];
-    NSString *tsVer = self.status.version.length > 0
-        ? [self.status.version componentsSeparatedByString:@"-"].firstObject
-        : TDBundledTailscaleVersion;
-    if (self.daemonReachable) {
-        NSString *tn = self.status.tailnetName.length > 0 ? self.status.tailnetName : @"Tailnet";
-        subLbl.text = [NSString stringWithFormat:@"%@ · v%@", tn, tsVer];
-    } else {
-        subLbl.text = [NSString stringWithFormat:@"TailDesk %@ · v%@", TDAppVersion, TDBundledTailscaleVersion];
-    }
-    subLbl.font = [UIFont systemFontOfSize:13 weight:UIFontWeightRegular];
-    subLbl.textColor = [UIColor secondaryLabelColor];
-    subLbl.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UIView *rightCtrl = nil;
-    if (self.pendingAction != TDPendingNone || [self.status.backendState isEqualToString:@"Starting"]) {
-        UIActivityIndicatorView *sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-        [sp startAnimating];
-        rightCtrl = sp;
-    } else if (self.daemonReachable && ([self.status.backendState isEqualToString:@"Running"] || [self.status.backendState isEqualToString:@"Stopped"])) {
-        UISwitch *sw = [UISwitch new];
-        sw.on = [self.status.backendState isEqualToString:@"Running"];
-        [sw addTarget:self action:@selector(onToggleConnect:) forControlEvents:UIControlEventValueChanged];
-        rightCtrl = sw;
-    } else if (!self.daemonReachable) {
-        UIButtonConfiguration *cfg = [UIButtonConfiguration tintedButtonConfiguration];
-        cfg.title = TDLoc(@"action.start_daemon");
-        cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-        cfg.contentInsets = NSDirectionalEdgeInsetsMake(6, 12, 6, 12);
-        UIButton *btn = [UIButton buttonWithConfiguration:cfg primaryAction:nil];
-        [btn addTarget:self action:@selector(onStartDaemonTapped) forControlEvents:UIControlEventTouchUpInside];
-        rightCtrl = btn;
-    }
-
-    UIView *cv = cell.contentView;
-    [cv addSubview:dot];
-    [cv addSubview:stateLbl];
-    [cv addSubview:subLbl];
-
-    NSMutableArray<NSLayoutConstraint *> *cs = [NSMutableArray arrayWithArray:@[
-        [dot.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
-        [dot.centerYAnchor constraintEqualToAnchor:stateLbl.centerYAnchor],
-        [dot.widthAnchor constraintEqualToConstant:10],
-        [dot.heightAnchor constraintEqualToConstant:10],
-        [stateLbl.topAnchor constraintEqualToAnchor:cv.topAnchor constant:16],
-        [stateLbl.leadingAnchor constraintEqualToAnchor:dot.trailingAnchor constant:9],
-        [subLbl.topAnchor constraintEqualToAnchor:stateLbl.bottomAnchor constant:3],
-        [subLbl.leadingAnchor constraintEqualToAnchor:dot.leadingAnchor],
-    ]];
-
-    if (rightCtrl) {
-        rightCtrl.translatesAutoresizingMaskIntoConstraints = NO;
-        [cv addSubview:rightCtrl];
-        [cs addObjectsFromArray:@[
-            [rightCtrl.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
-            [rightCtrl.centerYAnchor constraintEqualToAnchor:stateLbl.bottomAnchor constant:-2],
-            [stateLbl.trailingAnchor constraintLessThanOrEqualToAnchor:rightCtrl.leadingAnchor constant:-12],
-            [subLbl.trailingAnchor constraintLessThanOrEqualToAnchor:rightCtrl.leadingAnchor constant:-12],
-        ]];
-    } else {
-        [cs addObjectsFromArray:@[
-            [stateLbl.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
-            [subLbl.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
-        ]];
-    }
-
-    if (self.daemonReachable) {
-        UIView *sep = [UIView new];
-        sep.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.4];
-        sep.translatesAutoresizingMaskIntoConstraints = NO;
-        [cv addSubview:sep];
-
-        UIStackView *metrics = [UIStackView new];
-        metrics.axis = UILayoutConstraintAxisHorizontal;
-        metrics.alignment = UIStackViewAlignmentCenter;
-        metrics.distribution = UIStackViewDistributionFill;
-        metrics.spacing = 8;
-        metrics.translatesAutoresizingMaskIntoConstraints = NO;
-        [cv addSubview:metrics];
-
-        NSString *onlineVal = [NSString stringWithFormat:@"%ld / %ld", (long)self.status.onlineCount, (long)self.status.totalCount];
-        UIView *col0 = [self metricColumnWithTitle:TDLoc(@"field.online")
-                                             value:onlineVal
-                                          dotColor:nil
-                                               tag:0];
-        BOOL offering = self.prefs.isAdvertisingExitNode;
-        UIView *col1 = [self metricColumnWithTitle:TDLoc(@"field.offer_exit_node")
-                                             value:offering ? TDLoc(@"state.active") : TDLoc(@"state.inactive")
-                                          dotColor:offering ? [UIColor systemGreenColor] : [UIColor systemGray3Color]
-                                               tag:1];
-        BOOL usingExit = (self.status.activeExitNodeName.length > 0);
-        UIView *col2 = [self metricColumnWithTitle:TDLoc(@"field.use_exit_node")
-                                             value:usingExit ? self.status.activeExitNodeName : TDLoc(@"state.unused")
-                                          dotColor:usingExit ? [UIColor systemBlueColor] : [UIColor systemGray3Color]
-                                               tag:2];
-        UIView *div1 = [UIView new];
-        div1.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.4];
-        div1.translatesAutoresizingMaskIntoConstraints = NO;
-        UIView *div2 = [UIView new];
-        div2.backgroundColor = [[UIColor separatorColor] colorWithAlphaComponent:0.4];
-        div2.translatesAutoresizingMaskIntoConstraints = NO;
-
-        metrics.spacing = 4;
-        [metrics addArrangedSubview:col0];
-        [metrics addArrangedSubview:div1];
-        [metrics addArrangedSubview:col1];
-        [metrics addArrangedSubview:div2];
-        [metrics addArrangedSubview:col2];
-
-        [cs addObjectsFromArray:@[
-            [div1.widthAnchor constraintEqualToConstant:0.5],
-            [div1.heightAnchor constraintEqualToConstant:28],
-            [div2.widthAnchor constraintEqualToConstant:0.5],
-            [div2.heightAnchor constraintEqualToConstant:28],
-            [col1.widthAnchor constraintEqualToAnchor:col0.widthAnchor multiplier:1.35],
-            [col2.widthAnchor constraintEqualToAnchor:col1.widthAnchor],
-        ]];
-
-        [cs addObjectsFromArray:@[
-            [sep.topAnchor constraintEqualToAnchor:subLbl.bottomAnchor constant:14],
-            [sep.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
-            [sep.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
-            [sep.heightAnchor constraintEqualToConstant:0.5],
-            [metrics.topAnchor constraintEqualToAnchor:sep.bottomAnchor constant:12],
-            [metrics.leadingAnchor constraintEqualToAnchor:cv.leadingAnchor constant:16],
-            [metrics.trailingAnchor constraintEqualToAnchor:cv.trailingAnchor constant:-16],
-            [metrics.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-14],
-        ]];
-    } else {
-        [cs addObject:[subLbl.bottomAnchor constraintEqualToAnchor:cv.bottomAnchor constant:-16]];
-    }
-
-    [NSLayoutConstraint activateConstraints:cs];
-    return cell;
-}
-
-- (UIView *)metricColumnWithTitle:(NSString *)title value:(NSString *)value dotColor:(nullable UIColor *)dotColor tag:(NSInteger)tag {
-    UIControl *col = [UIControl new];
-    col.tag = tag;
-    col.layer.cornerRadius = 8;
-    [col addTarget:self action:@selector(onMetricTouchDown:) forControlEvents:UIControlEventTouchDown];
-    [col addTarget:self action:@selector(onMetricTouchUp:) forControlEvents:(UIControlEventTouchUpOutside | UIControlEventTouchCancel)];
-    [col addTarget:self action:@selector(onMetricTapped:) forControlEvents:UIControlEventTouchUpInside];
-
-    UILabel *tLbl = [UILabel new];
-    tLbl.text = title;
-    tLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
-    tLbl.textColor = [UIColor secondaryLabelColor];
-    tLbl.lineBreakMode = NSLineBreakByTruncatingTail;
-    tLbl.adjustsFontSizeToFitWidth = YES;
-    tLbl.minimumScaleFactor = 0.82;
-    tLbl.userInteractionEnabled = NO;
-
-    UIImageSymbolConfiguration *chCfg = [UIImageSymbolConfiguration configurationWithPointSize:9 weight:UIImageSymbolWeightSemibold];
-    UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right" withConfiguration:chCfg]];
-    chev.tintColor = [UIColor tertiaryLabelColor];
-    chev.userInteractionEnabled = NO;
-    [chev setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-
-    UIStackView *topRow = [[UIStackView alloc] initWithArrangedSubviews:@[tLbl, chev]];
-    topRow.axis = UILayoutConstraintAxisHorizontal;
-    topRow.alignment = UIStackViewAlignmentCenter;
-    topRow.spacing = 2;
-    topRow.userInteractionEnabled = NO;
-    topRow.translatesAutoresizingMaskIntoConstraints = NO;
-    [col addSubview:topRow];
-
-    UILabel *vLbl = [UILabel new];
-    vLbl.text = value;
-    vLbl.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    vLbl.textColor = [UIColor labelColor];
-    vLbl.lineBreakMode = NSLineBreakByTruncatingTail;
-    vLbl.userInteractionEnabled = NO;
-
-    UIStackView *botRow = [UIStackView new];
-    botRow.axis = UILayoutConstraintAxisHorizontal;
-    botRow.alignment = UIStackViewAlignmentCenter;
-    botRow.spacing = 5;
-    botRow.userInteractionEnabled = NO;
-    botRow.translatesAutoresizingMaskIntoConstraints = NO;
-    if (dotColor) {
-        UIView *d = [UIView new];
-        d.backgroundColor = dotColor;
-        d.layer.cornerRadius = 3.5;
-        d.userInteractionEnabled = NO;
-        d.translatesAutoresizingMaskIntoConstraints = NO;
-        [NSLayoutConstraint activateConstraints:@[
-            [d.widthAnchor constraintEqualToConstant:7],
-            [d.heightAnchor constraintEqualToConstant:7],
-        ]];
-        [botRow addArrangedSubview:d];
-    }
-    [botRow addArrangedSubview:vLbl];
-    [col addSubview:botRow];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [topRow.topAnchor constraintEqualToAnchor:col.topAnchor constant:2],
-        [topRow.centerXAnchor constraintEqualToAnchor:col.centerXAnchor],
-        [topRow.leadingAnchor constraintGreaterThanOrEqualToAnchor:col.leadingAnchor constant:2],
-        [topRow.trailingAnchor constraintLessThanOrEqualToAnchor:col.trailingAnchor constant:-2],
-        [botRow.topAnchor constraintEqualToAnchor:topRow.bottomAnchor constant:4],
-        [botRow.centerXAnchor constraintEqualToAnchor:col.centerXAnchor],
-        [botRow.leadingAnchor constraintGreaterThanOrEqualToAnchor:col.leadingAnchor constant:2],
-        [botRow.trailingAnchor constraintLessThanOrEqualToAnchor:col.trailingAnchor constant:-2],
-        [botRow.bottomAnchor constraintEqualToAnchor:col.bottomAnchor constant:-2],
-    ]];
-    return col;
-}
-
-- (void)onMetricTouchDown:(UIControl *)sender {
-    sender.alpha = 0.45;
-}
-
-- (void)onMetricTouchUp:(UIControl *)sender {
-    [UIView animateWithDuration:0.15 animations:^{
-        sender.alpha = 1.0;
-    }];
-}
-
-- (void)openAdvertiseExitSetting {
-    self.tabBarController.selectedIndex = 2;
-    if (self.tabBarController.viewControllers.count > 2) {
-        UIViewController *vc = self.tabBarController.viewControllers[2];
+- (nullable UINavigationController *)selectTabWithRootClass:(Class)rootClass {
+    NSArray<UIViewController *> *vcs = self.tabBarController.viewControllers;
+    for (NSUInteger i = 0; i < vcs.count; i++) {
+        UIViewController *vc = vcs[i];
         if ([vc isKindOfClass:[UINavigationController class]]) {
             UINavigationController *nav = (UINavigationController *)vc;
-            [nav popToRootViewControllerAnimated:NO];
-            UIViewController *root = nav.viewControllers.firstObject;
-            if ([root isKindOfClass:[TDSettingsViewController class]]) {
-                [(TDSettingsViewController *)root scrollToAdvertiseExitNode];
+            if ([nav.viewControllers.firstObject isKindOfClass:rootClass]) {
+                self.tabBarController.selectedIndex = i;
+                return nav;
             }
+        } else if ([vc isKindOfClass:rootClass]) {
+            self.tabBarController.selectedIndex = i;
+            return nil;
         }
     }
+    return nil;
 }
 
-- (void)openGlobalExitPicker {
-    TDExitNodeViewController *exitVC = [TDExitNodeViewController new];
-    [self.navigationController pushViewController:exitVC animated:YES];
-}
-
-- (void)onMetricTapped:(UIControl *)sender {
-    [self onMetricTouchUp:sender];
-    if (sender.tag == 0) {
-        self.tabBarController.selectedIndex = 1;
-    } else if (sender.tag == 1) {
-        [self openAdvertiseExitSetting];
-    } else if (sender.tag == 2) {
-        [self openGlobalExitPicker];
+- (void)handleMetricTapped:(NSInteger)index {
+    if (index == 0) {
+        [self selectTabWithRootClass:[TDDevicesViewController class]];
+    } else if (index == 1) {
+        UINavigationController *nav = [self selectTabWithRootClass:[TDSettingsViewController class]];
+        if (nav) {
+            [nav popToRootViewControllerAnimated:NO];
+            UIViewController *root = nav.viewControllers.firstObject;
+            if ([root isKindOfClass:[TDSettingsViewController class]]) [(TDSettingsViewController *)root scrollToAdvertiseExitNode];
+        }
+    } else if (index == 2) {
+        [self.navigationController pushViewController:[TDExitNodeViewController new] animated:YES];
     }
 }
 
 #pragma mark - UITableViewDataSource
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return (NSInteger)[self activeSections].count;
-}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return (NSInteger)[self activeSections].count; }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    TDOverviewSection s = (TDOverviewSection)[self activeSections][section].integerValue;
-    switch (s) {
+    switch ((TDOverviewSection)[self activeSections][section].integerValue) {
         case TDOverviewSectionHero: return nil;
         case TDOverviewSectionAuth: return TDLoc(@"section.auth");
         case TDOverviewSectionThisDevice: return TDLoc(@"section.this_device");
@@ -557,18 +308,12 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    TDOverviewSection s = (TDOverviewSection)[self activeSections][section].integerValue;
-    switch (s) {
-        case TDOverviewSectionHero:
-            return 1;
-        case TDOverviewSectionAuth:
-            return 1;
-        case TDOverviewSectionThisDevice:
-            return 4;
-        case TDOverviewSectionHealth:
-            return (NSInteger)self.status.health.count;
-        case TDOverviewSectionActions:
-            return self.daemonReachable ? 5 : 1;
+    switch ((TDOverviewSection)[self activeSections][section].integerValue) {
+        case TDOverviewSectionHero: return 1;
+        case TDOverviewSectionAuth: return 1;
+        case TDOverviewSectionThisDevice: return 4;
+        case TDOverviewSectionHealth: return (NSInteger)self.status.health.count;
+        case TDOverviewSectionActions: return self.daemonReachable ? 5 : 1;
     }
     return 0;
 }
@@ -577,45 +322,48 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     TDOverviewSection s = (TDOverviewSection)[self activeSections][indexPath.section].integerValue;
 
     if (s == TDOverviewSectionHero) {
-        return [self buildHeroCell];
+        TDOverviewHeroCell *cell = [tableView dequeueReusableCellWithIdentifier:@"HeroCell" forIndexPath:indexPath];
+        [cell configureWithStatus:self.status prefs:self.prefs daemonReachable:self.daemonReachable
+                          pending:(self.pendingAction != TDPendingNone) stateText:[self stateDisplayText] stateColor:[self stateColor]];
+        __weak typeof(self) weakSelf = self;
+        cell.onToggleConnect = ^(BOOL isOn) { [weakSelf setConnectionWantRunning:isOn]; };
+        cell.onStartDaemon = ^{ [weakSelf runDaemonAction:@"start"]; };
+        cell.onMetricTapped = ^(NSInteger idx) { [weakSelf handleMetricTapped:idx]; };
+        return cell;
     }
 
     if (s == TDOverviewSectionAuth) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AuthCell"]
+            ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"AuthCell"];
+        cell.accessoryView = nil;
+        cell.accessoryType = UITableViewCellAccessoryNone;
         if ([self.status.backendState isEqualToString:@"NeedsMachineAuth"]) {
-            cell.textLabel.text = TDLoc(@"action.admin_console");
-            cell.textLabel.textColor = [UIColor systemBlueColor];
-            cell.imageView.image = [UIImage systemImageNamed:@"safari"];
+            TDConfigureActionCell(cell, TDLoc(@"action.admin_console"), @"safari", [UIColor systemBlueColor], [UIColor systemBlueColor], NO);
             cell.accessoryView = [TDUI externalLinkAccessory];
-            return cell;
+        } else {
+            NSString *title = self.status.authURL.length > 0 ? TDLoc(@"login.continue") : TDLoc(@"action.login");
+            TDConfigureActionCell(cell, title, @"person.badge.key", [UIColor systemBlueColor], [UIColor systemBlueColor], NO);
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
-        cell.textLabel.text = self.status.authURL.length > 0 ? TDLoc(@"login.continue") : TDLoc(@"action.login");
-        cell.textLabel.textColor = [UIColor systemBlueColor];
-        cell.imageView.image = [UIImage systemImageNamed:@"person.badge.key"];
-        cell.imageView.tintColor = [UIColor systemBlueColor];
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return cell;
     }
 
     if (s == TDOverviewSectionThisDevice) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"DeviceCell"]
+            ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"DeviceCell"];
         cell.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
         cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        NSArray<NSString *> *titles = @[TDLoc(@"field.hostname"), TDLoc(@"field.ipv4"), TDLoc(@"field.ipv6"), TDLoc(@"field.magicdns")];
+        cell.textLabel.text = titles[MIN(indexPath.row, 3)];
         NSString *val = [self deviceFieldValueAtRow:indexPath.row];
-        if (indexPath.row == 0) cell.textLabel.text = TDLoc(@"field.hostname");
-        else if (indexPath.row == 1) cell.textLabel.text = TDLoc(@"field.ipv4");
-        else if (indexPath.row == 2) cell.textLabel.text = TDLoc(@"field.ipv6");
-        else cell.textLabel.text = TDLoc(@"field.magicdns");
-
         cell.detailTextLabel.text = val.length > 0 ? val : @"—";
-        if (val.length > 0) {
-            cell.accessoryView = [TDUI copyAccessoryWithTarget:self action:@selector(onCopyDeviceField:) tag:indexPath.row];
-        }
+        cell.accessoryView = val.length > 0 ? [TDUI copyAccessoryWithTarget:self action:@selector(onCopyDeviceField:) tag:indexPath.row] : nil;
         return cell;
     }
 
     if (s == TDOverviewSectionHealth) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"HealthCell"]
+            ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"HealthCell"];
         cell.textLabel.text = self.status.health[indexPath.row];
         cell.textLabel.numberOfLines = 0;
         cell.textLabel.font = [UIFont systemFontOfSize:13];
@@ -626,18 +374,41 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     }
 
     /* Quick Actions */
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
     BOOL busyNow = (self.pendingAction != TDPendingNone);
+    if (self.daemonReachable && (indexPath.row == 1 || indexPath.row == 2)) {
+        UITableViewCell *sub = [tableView dequeueReusableCellWithIdentifier:@"ActionSubCell"]
+            ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"ActionSubCell"];
+        sub.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+        sub.detailTextLabel.font = [UIFont systemFontOfSize:12];
+        sub.accessoryView = nil;
+        sub.accessoryType = UITableViewCellAccessoryNone;
+        if (indexPath.row == 1) {
+            TDConfigureActionCell(sub, TDLoc(@"netcheck.title"), @"antenna.radiowaves.left.and.right", [UIColor labelColor], [UIColor systemBlueColor], NO);
+            sub.detailTextLabel.text = TDLoc(@"netcheck.sub");
+            sub.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        } else {
+            TDConfigureActionCell(sub, TDLoc(@"action.route_check"), @"arrow.triangle.branch", [UIColor labelColor], [UIColor systemBlueColor], busyNow);
+            sub.detailTextLabel.text = TDLoc(@"action.route_check_sub");
+            UIButton *infoBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+            UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightRegular];
+            [infoBtn setImage:[UIImage systemImageNamed:@"info.circle" withConfiguration:cfg] forState:UIControlStateNormal];
+            infoBtn.tintColor = [UIColor secondaryLabelColor];
+            infoBtn.frame = CGRectMake(0, 0, 28, 28);
+            [infoBtn addTarget:self action:@selector(onRouteCheckInfoTapped) forControlEvents:UIControlEventTouchUpInside];
+            sub.accessoryView = infoBtn;
+        }
+        return sub;
+    }
+
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"ActionDefCell"]
+        ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"ActionDefCell"];
+    cell.accessoryView = nil;
+    cell.accessoryType = UITableViewCellAccessoryNone;
+
     if (!self.daemonReachable) {
-        cell.textLabel.text = TDLoc(@"action.start_daemon");
-        cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
-        cell.imageView.image = [UIImage systemImageNamed:@"play.circle"];
-        cell.imageView.tintColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
-        cell.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
+        TDConfigureActionCell(cell, TDLoc(@"action.start_daemon"), @"play.circle", [UIColor systemBlueColor], [UIColor systemBlueColor], busyNow);
     } else if (indexPath.row == 0) {
-        cell.textLabel.text = TDLoc(@"taildrop.title");
-        cell.imageView.image = [UIImage systemImageNamed:@"tray.and.arrow.down"];
-        cell.imageView.tintColor = [UIColor systemBlueColor];
+        TDConfigureActionCell(cell, TDLoc(@"taildrop.title"), @"tray.and.arrow.down", [UIColor labelColor], [UIColor systemBlueColor], NO);
         if (self.waitingFilesCount > 0) {
             NSString *badgeText = [NSString stringWithFormat:TDLoc(@"taildrop.inbox_count"), (long)self.waitingFilesCount];
             UIView *pill = [TDUI pillBadgeWithText:badgeText color:[UIColor systemBlueColor]];
@@ -652,45 +423,10 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
         } else {
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
-    } else if (indexPath.row == 1) {
-        UITableViewCell *sub = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-        sub.textLabel.text = TDLoc(@"netcheck.title");
-        sub.detailTextLabel.text = TDLoc(@"netcheck.sub");
-        sub.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-        sub.detailTextLabel.font = [UIFont systemFontOfSize:12];
-        sub.imageView.image = [UIImage systemImageNamed:@"antenna.radiowaves.left.and.right"];
-        sub.imageView.tintColor = [UIColor systemBlueColor];
-        sub.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-        return sub;
-    } else if (indexPath.row == 2) {
-        UITableViewCell *sub = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
-        sub.textLabel.text = TDLoc(@"action.route_check");
-        sub.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor labelColor];
-        sub.detailTextLabel.text = TDLoc(@"action.route_check_sub");
-        sub.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-        sub.detailTextLabel.font = [UIFont systemFontOfSize:12];
-        sub.imageView.image = [UIImage systemImageNamed:@"arrow.triangle.branch"];
-        sub.imageView.tintColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemBlueColor];
-        sub.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
-        UIButton *infoBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightRegular];
-        [infoBtn setImage:[UIImage systemImageNamed:@"info.circle" withConfiguration:cfg] forState:UIControlStateNormal];
-        infoBtn.tintColor = [UIColor secondaryLabelColor];
-        infoBtn.frame = CGRectMake(0, 0, 28, 28);
-        [infoBtn addTarget:self action:@selector(onRouteCheckInfoTapped) forControlEvents:UIControlEventTouchUpInside];
-        sub.accessoryView = infoBtn;
-        return sub;
     } else if (indexPath.row == 3) {
-        cell.textLabel.text = TDLoc(@"action.restart_daemon");
-        cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor labelColor];
-        cell.imageView.image = [UIImage systemImageNamed:@"arrow.clockwise"];
-        cell.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
+        TDConfigureActionCell(cell, TDLoc(@"action.restart_daemon"), @"arrow.clockwise", [UIColor labelColor], [UIColor systemBlueColor], busyNow);
     } else {
-        cell.textLabel.text = TDLoc(@"action.stop_daemon");
-        cell.textLabel.textColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemRedColor];
-        cell.imageView.image = [UIImage systemImageNamed:@"stop.circle"];
-        cell.imageView.tintColor = busyNow ? [UIColor tertiaryLabelColor] : [UIColor systemRedColor];
-        cell.selectionStyle = busyNow ? UITableViewCellSelectionStyleNone : UITableViewCellSelectionStyleDefault;
+        TDConfigureActionCell(cell, TDLoc(@"action.stop_daemon"), @"stop.circle", [UIColor systemRedColor], [UIColor systemRedColor], busyNow);
     }
     return cell;
 }
@@ -698,20 +434,12 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 #pragma mark - Actions
 
 - (void)onRouteCheckInfoTapped {
-    [TDUI presentInfoTitle:TDLoc(@"action.route_check")
-                   message:TDLoc(@"action.route_check_info")
-                      from:self];
-}
-
-- (void)onStartDaemonTapped {
-    [self runDaemonAction:@"start"];
+    [TDUI presentInfoTitle:TDLoc(@"action.route_check") message:TDLoc(@"action.route_check_info") from:self];
 }
 
 - (void)onCopyDeviceField:(UIButton *)sender {
     NSString *val = [self deviceFieldValueAtRow:sender.tag];
-    if (val.length > 0) {
-        [TDUI copyText:val inView:self.navigationController.view];
-    }
+    if (val.length > 0) [TDUI copyText:val inView:self.navigationController.view];
 }
 
 - (void)onCopyHealthWarning:(UIButton *)sender {
@@ -720,11 +448,13 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
     }
 }
 
-- (void)onToggleConnect:(UISwitch *)sender {
+- (void)setConnectionWantRunning:(BOOL)target {
     if (self.pendingAction != TDPendingNone) return;
-    BOOL target = sender.isOn;
     [self beginTransition:(target ? TDPendingConnecting : TDPendingDisconnecting)];
+    __weak typeof(self) weakSelf = self;
     [[TDLocalAPIClient shared] setWantRunning:target completion:^(NSError *error) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
         if (error) {
             [self endTransition];
             [TDUI presentError:error.localizedDescription from:self];
@@ -738,57 +468,45 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 
     if (s == TDOverviewSectionAuth) {
         if ([self.status.backendState isEqualToString:@"NeedsMachineAuth"]) {
-            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://login.tailscale.com/admin/machines"] options:@{} completionHandler:nil];
+            [[UIApplication sharedApplication] openURL:[TDUI adminConsoleURLForControlURL:self.prefs.controlURL path:@"/admin/machines"] options:@{} completionHandler:nil];
             return;
         }
         __weak typeof(self) weakSelf = self;
-        [TDLoginViewController presentFrom:self
-                          createNewProfile:NO
-                         previousProfileID:nil
-                            initialAuthURL:self.status.authURL
-                                onFinished:^(BOOL loggedIn) {
+        [TDLoginViewController presentFrom:self createNewProfile:NO previousProfileID:nil initialAuthURL:self.status.authURL onFinished:^(BOOL loggedIn) {
             [weakSelf refreshNow];
         }];
         return;
     }
-
     if (s == TDOverviewSectionThisDevice) {
         NSString *val = [self deviceFieldValueAtRow:indexPath.row];
-        if (val.length > 0) {
-            [TDUI copyText:val inView:self.navigationController.view];
-        }
+        if (val.length > 0) [TDUI copyText:val inView:self.navigationController.view];
         return;
     }
-
     if (s == TDOverviewSectionHealth) {
         if (indexPath.row < (NSInteger)self.status.health.count) {
             [TDUI copyText:self.status.health[indexPath.row] inView:self.navigationController.view];
         }
         return;
     }
-
     if (s == TDOverviewSectionActions) {
         if (self.daemonReachable && indexPath.row == 0) {
-            TDTaildropViewController *inbox = [TDTaildropViewController new];
-            [self.navigationController pushViewController:inbox animated:YES];
+            [self.navigationController pushViewController:[TDTaildropViewController new] animated:YES];
             return;
         }
         if (self.daemonReachable && indexPath.row == 1) {
-            TDNetcheckViewController *nc = [TDNetcheckViewController new];
-            [self.navigationController pushViewController:nc animated:YES];
+            [self.navigationController pushViewController:[TDNetcheckViewController new] animated:YES];
             return;
         }
         if (self.pendingAction != TDPendingNone) return;
         if (!self.daemonReachable) {
             [self runDaemonAction:@"start"];
         } else if (indexPath.row == 2) {
+            __weak typeof(self) weakSelf = self;
             [[TDHelperClient shared] routeCheck:^(BOOL ok, NSString *output) {
-                if (ok) {
-                    NSString *msg = output.length > 0 ? output : TDLoc(@"toast.routes_ok");
-                    [TDUI showToast:msg inView:self.navigationController.view];
-                } else {
-                    [TDUI presentError:output.length > 0 ? output : @"route-check failed" from:self];
-                }
+                __strong typeof(weakSelf) self = weakSelf;
+                if (!self) return;
+                if (ok) [TDUI showToast:(output.length > 0 ? output : TDLoc(@"toast.routes_ok")) inView:self.navigationController.view];
+                else [TDUI presentError:(output.length > 0 ? output : @"route-check failed") from:self];
             }];
         } else if (indexPath.row == 3) {
             [self runDaemonAction:@"restart"];
@@ -797,8 +515,9 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
                                                                         message:TDLoc(@"alert.stop_daemon_msg")
                                                                  preferredStyle:UIAlertControllerStyleAlert];
             [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
+            __weak typeof(self) weakSelf = self;
             [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.stop_daemon") style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
-                [self runDaemonAction:@"stop"];
+                [weakSelf runDaemonAction:@"stop"];
             }]];
             [self presentViewController:ac animated:YES completion:nil];
         }
@@ -807,15 +526,16 @@ typedef NS_ENUM(NSInteger, TDPendingAction) {
 
 - (void)runDaemonAction:(NSString *)action {
     if (self.pendingAction != TDPendingNone) return;
-    TDPendingAction pending = TDPendingRestartingDaemon;
-    if ([action isEqualToString:@"start"]) pending = TDPendingStartingDaemon;
-    else if ([action isEqualToString:@"stop"]) pending = TDPendingStoppingDaemon;
-
+    TDPendingAction pending = [action isEqualToString:@"start"] ? TDPendingStartingDaemon
+                            : ([action isEqualToString:@"stop"] ? TDPendingStoppingDaemon : TDPendingRestartingDaemon);
     [self beginTransition:pending];
+    __weak typeof(self) weakSelf = self;
     [[TDHelperClient shared] daemonAction:action completion:^(BOOL ok, NSString *err) {
-        if (!ok && err.length > 0) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (!ok) {
             [self endTransition];
-            [TDUI presentError:err from:self];
+            [TDUI presentError:(err.length > 0 ? err : TDLoc(@"alert.error")) from:self];
         }
     }];
 }

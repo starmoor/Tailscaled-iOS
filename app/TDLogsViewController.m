@@ -1,6 +1,7 @@
 #import "TDLogsViewController.h"
 #import "TDHelperClient.h"
 #import "TDLocalization.h"
+#import <ctype.h>
 
 typedef NS_ENUM(NSInteger, TDLogSeverity) {
     TDLogSeverityNormal = 0,
@@ -9,12 +10,36 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
     TDLogSeverityError,
 };
 
+@interface TDLogEntry : NSObject
+@property (nonatomic, copy) NSString *text;
+@property (nonatomic, assign) TDLogSeverity severity;
+@end
+
+@implementation TDLogEntry
+@end
+
+static BOOL TDContainsNonNilErr(NSString *low) {
+    NSRange searchRange = NSMakeRange(0, low.length);
+    while (searchRange.location < low.length) {
+        NSRange r = [low rangeOfString:@"err=" options:0 range:searchRange];
+        if (r.location == NSNotFound) return NO;
+        NSUInteger after = NSMaxRange(r);
+        NSString *tail = [low substringFromIndex:after];
+        BOOL isNil = [tail hasPrefix:@"<nil>"] ||
+                     ([tail hasPrefix:@"nil"] && (tail.length == 3 || !isalnum((unsigned char)[tail characterAtIndex:3])));
+        if (!isNil) return YES;
+        searchRange = NSMakeRange(after, low.length - after);
+    }
+    return NO;
+}
+
 @interface TDLogsViewController () <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UISegmentedControl *segment;
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, copy) NSString *rawLogText;
-@property (nonatomic, copy) NSArray<NSString *> *allLines;
-@property (nonatomic, copy) NSArray<NSString *> *visibleLines;
+@property (nonatomic, copy) NSArray<TDLogEntry *> *allEntries;
+@property (nonatomic, copy) NSArray<TDLogEntry *> *visibleEntries;
+@property (nonatomic, assign) NSUInteger loadGeneration;
 @property (nonatomic, assign) BOOL wrapLines;
 @property (nonatomic, assign) BOOL filterErrorsOnly;
 @property (nonatomic, strong) UIBarButtonItem *moreBtn;
@@ -29,8 +54,8 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
     self.wrapLines = YES;
     self.filterErrorsOnly = NO;
     self.rawLogText = @"";
-    self.allLines = @[];
-    self.visibleLines = @[];
+    self.allEntries = @[];
+    self.visibleEntries = @[];
 
     UIBarButtonItem *refreshBtn = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.clockwise"]
                                                                    style:UIBarButtonItemStylePlain
@@ -155,7 +180,7 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 
 - (TDLogSeverity)severityForLine:(NSString *)line {
     NSString *low = line.lowercaseString;
-    if ([low containsString:@"error"] || [low containsString:@"err="] ||
+    if ([low containsString:@"error"] || TDContainsNonNilErr(low) ||
         [low containsString:@"fail"] || [low containsString:@"fatal"] ||
         [low containsString:@"eof"] || [low containsString:@"denied"] ||
         [low containsString:@"timeout"] || [low containsString:@"missing"]) {
@@ -175,33 +200,47 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 
 - (void)applyFilterAndScroll:(BOOL)scrollBottom {
     if (!self.filterErrorsOnly) {
-        self.visibleLines = self.allLines;
+        self.visibleEntries = self.allEntries;
     } else {
-        NSMutableArray<NSString *> *filtered = [NSMutableArray array];
-        for (NSString *line in self.allLines) {
-            TDLogSeverity sev = [self severityForLine:line];
-            if (sev == TDLogSeverityError || sev == TDLogSeverityWarning) {
-                [filtered addObject:line];
+        NSMutableArray<TDLogEntry *> *filtered = [NSMutableArray array];
+        for (TDLogEntry *entry in self.allEntries) {
+            if (entry.severity == TDLogSeverityError || entry.severity == TDLogSeverityWarning) {
+                [filtered addObject:entry];
             }
         }
-        self.visibleLines = filtered;
+        self.visibleEntries = filtered;
     }
     [self.tableView reloadData];
-    if (scrollBottom && self.visibleLines.count > 0) {
-        NSIndexPath *last = [NSIndexPath indexPathForRow:(NSInteger)self.visibleLines.count - 1 inSection:0];
-        [self.tableView scrollToRowAtIndexPath:last atScrollPosition:UITableViewScrollPositionBottom animated:NO];
+    if (scrollBottom && self.visibleEntries.count > 0) {
+        NSUInteger gen = self.loadGeneration;
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || gen != self.loadGeneration || self.visibleEntries.count == 0) return;
+            [self.tableView layoutIfNeeded];
+            NSIndexPath *last = [NSIndexPath indexPathForRow:(NSInteger)self.visibleEntries.count - 1 inSection:0];
+            [self.tableView scrollToRowAtIndexPath:last atScrollPosition:UITableViewScrollPositionBottom animated:NO];
+        });
     }
 }
 
 - (void)reloadLog {
+    NSUInteger gen = ++self.loadGeneration;
     NSString *target = [self currentTarget];
+    __weak typeof(self) weakSelf = self;
     [[TDHelperClient shared] readLog:target lines:500 completion:^(NSString *content) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || gen != self.loadGeneration) return;
         self.rawLogText = content ?: @"";
-        NSMutableArray<NSString *> *lines = [NSMutableArray array];
+        NSMutableArray<TDLogEntry *> *entries = [NSMutableArray array];
         for (NSString *raw in [self.rawLogText componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
-            if (raw.length > 0) [lines addObject:raw];
+            if (raw.length == 0) continue;
+            TDLogEntry *e = [TDLogEntry new];
+            e.text = raw;
+            e.severity = [self severityForLine:raw];
+            [entries addObject:e];
         }
-        self.allLines = lines;
+        self.allEntries = entries;
         [self applyFilterAndScroll:YES];
     }];
 }
@@ -219,7 +258,14 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 }
 
 - (void)copyLog {
-    NSString *text = self.filterErrorsOnly ? [self.visibleLines componentsJoinedByString:@"\n"] : self.rawLogText;
+    NSString *text = self.rawLogText;
+    if (self.filterErrorsOnly) {
+        NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithCapacity:self.visibleEntries.count];
+        for (TDLogEntry *e in self.visibleEntries) {
+            [lines addObject:e.text];
+        }
+        text = [lines componentsJoinedByString:@"\n"];
+    }
     if (text.length > 0) {
         [UIPasteboard generalPasteboard].string = text;
         [TDUI showToast:TDLoc(@"toast.copied") inView:self.navigationController.view];
@@ -231,10 +277,15 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
                                                                 message:nil
                                                          preferredStyle:UIAlertControllerStyleAlert];
     [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.cancel") style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
     [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.clear") style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
         [[TDHelperClient shared] clearLog:[self currentTarget] completion:^(BOOL ok, NSString *err) {
-            if (!ok && err.length > 0) [TDUI presentError:err from:self];
-            else [self reloadLog];
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (!ok && err.length > 0) [TDUI presentError:err from:strongSelf];
+            else [strongSelf reloadLog];
         }];
     }]];
     [self presentViewController:ac animated:YES completion:nil];
@@ -295,11 +346,11 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 #pragma mark - UITableViewDataSource & Delegate
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return self.visibleLines.count > 0 ? (NSInteger)self.visibleLines.count : 1;
+    return self.visibleEntries.count > 0 ? (NSInteger)self.visibleEntries.count : 1;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.visibleLines.count == 0) {
+    if (self.visibleEntries.count == 0) {
         UITableViewCell *empty = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
         empty.selectionStyle = UITableViewCellSelectionStyleNone;
         empty.textLabel.text = TDLoc(@"log.empty");
@@ -339,11 +390,11 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
         bar = [cell.contentView viewWithTag:1002];
     }
 
-    NSString *line = self.visibleLines[indexPath.row];
-    TDLogSeverity sev = [self severityForLine:line];
+    TDLogEntry *entry = self.visibleEntries[indexPath.row];
+    TDLogSeverity sev = entry.severity;
     lbl.numberOfLines = self.wrapLines ? 0 : 1;
     lbl.lineBreakMode = self.wrapLines ? NSLineBreakByCharWrapping : NSLineBreakByTruncatingTail;
-    lbl.attributedText = [self attributedLogLine:line severity:sev];
+    lbl.attributedText = [self attributedLogLine:entry.text severity:sev];
 
     if (sev == TDLogSeverityError) {
         bar.backgroundColor = [UIColor systemRedColor];
@@ -367,8 +418,8 @@ typedef NS_ENUM(NSInteger, TDLogSeverity) {
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.row < (NSInteger)self.visibleLines.count) {
-        [TDUI copyText:self.visibleLines[indexPath.row] inView:self.navigationController.view];
+    if (indexPath.row < (NSInteger)self.visibleEntries.count) {
+        [TDUI copyText:self.visibleEntries[indexPath.row].text inView:self.navigationController.view];
     }
 }
 

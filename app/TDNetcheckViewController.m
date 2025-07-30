@@ -3,6 +3,21 @@
 #import "TDLocalAPIClient.h"
 #import "TDLocalization.h"
 
+static NSNumber * _Nullable TDReportNumber(NSDictionary * _Nullable dict, NSString *key) {
+    id val = dict[key];
+    return [val isKindOfClass:[NSNumber class]] ? val : nil;
+}
+
+static BOOL TDReportBool(NSDictionary * _Nullable dict, NSString *key) {
+    NSNumber *num = TDReportNumber(dict, key);
+    return num ? num.boolValue : NO;
+}
+
+static NSInteger TDReportInt(NSDictionary * _Nullable dict, NSString *key) {
+    NSNumber *num = TDReportNumber(dict, key);
+    return num ? num.integerValue : 0;
+}
+
 @interface TDDERPLatencyRow : NSObject
 @property (nonatomic, assign) NSInteger regionID;
 @property (nonatomic, copy) NSString *code;
@@ -18,6 +33,8 @@
 @property (nonatomic, strong, nullable) NSDictionary *report;
 @property (nonatomic, copy) NSArray<TDDERPLatencyRow *> *derpRows;
 @property (nonatomic, assign) BOOL loading;
+@property (nonatomic, copy, nullable) NSString *lastErrorMessage;
+@property (nonatomic, strong) UIBarButtonItem *refreshBarButtonItem;
 @end
 
 @implementation TDNetcheckViewController
@@ -31,16 +48,27 @@
     self.navigationItem.title = TDLoc(@"netcheck.title");
     self.derpRows = @[];
 
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.clockwise"]
-                                                                              style:UIBarButtonItemStylePlain
-                                                                             target:self
-                                                                             action:@selector(runProbe)];
+    self.refreshBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"arrow.clockwise"]
+                                                                 style:UIBarButtonItemStylePlain
+                                                                target:self
+                                                                action:@selector(runProbe)];
+    self.navigationItem.rightBarButtonItem = self.refreshBarButtonItem;
     [self runProbe];
+}
+
+- (void)updateLoadingBarButton {
+    if (self.loading) {
+        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:[TDUI spinnerAccessory]];
+    } else {
+        self.navigationItem.rightBarButtonItem = self.refreshBarButtonItem;
+    }
 }
 
 - (void)runProbe {
     if (self.loading) return;
     self.loading = YES;
+    self.lastErrorMessage = nil;
+    [self updateLoadingBarButton];
     [self.tableView reloadData];
 
     __block NSDictionary *netReport = nil;
@@ -67,9 +95,12 @@
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         self.loading = NO;
+        [self updateLoadingBarButton];
         if (netErr || !netReport) {
+            NSString *msg = netErr.localizedDescription ?: @"netcheck failed";
+            self.lastErrorMessage = msg;
             [self.tableView reloadData];
-            [TDUI presentError:netErr.localizedDescription ?: @"netcheck failed" from:self];
+            [TDUI presentError:msg from:self];
             return;
         }
         self.report = netReport;
@@ -81,13 +112,12 @@
 - (void)buildDERPRowsWithMap:(nullable NSDictionary *)derpMap {
     NSDictionary *regions = [derpMap[@"Regions"] isKindOfClass:[NSDictionary class]] ? derpMap[@"Regions"] : @{};
     NSDictionary *latMap = [self.report[@"RegionLatency"] isKindOfClass:[NSDictionary class]] ? self.report[@"RegionLatency"] : @{};
-    NSInteger preferredID = [self.report[@"PreferredDERP"] respondsToSelector:@selector(integerValue)]
-        ? [self.report[@"PreferredDERP"] integerValue] : 0;
+    NSInteger preferredID = TDReportInt(self.report, @"PreferredDERP");
 
     NSMutableArray<TDDERPLatencyRow *> *rows = [NSMutableArray array];
     for (NSString *ridStr in latMap) {
         id nsVal = latMap[ridStr];
-        if (![nsVal respondsToSelector:@selector(doubleValue)]) continue;
+        if (![nsVal isKindOfClass:[NSNumber class]]) continue;
         double ms = [nsVal doubleValue] / 1e6;
         if (ms <= 0) continue;
 
@@ -114,9 +144,9 @@
 
 - (NSString *)portmapSummary {
     NSMutableArray<NSString *> *m = [NSMutableArray array];
-    if ([self.report[@"UPnP"] boolValue]) [m addObject:@"UPnP"];
-    if ([self.report[@"PMP"] boolValue]) [m addObject:@"NAT-PMP"];
-    if ([self.report[@"PCP"] boolValue]) [m addObject:@"PCP"];
+    if (TDReportBool(self.report, @"UPnP")) [m addObject:@"UPnP"];
+    if (TDReportBool(self.report, @"PMP")) [m addObject:@"NAT-PMP"];
+    if (TDReportBool(self.report, @"PCP")) [m addObject:@"PCP"];
     return m.count > 0 ? [m componentsJoinedByString:@", "] : TDLoc(@"field.none");
 }
 
@@ -129,37 +159,47 @@
             return [NSString stringWithFormat:@"%@ (%.0f ms)", r.code, r.latencyMs];
         }
     }
-    NSInteger pid = [self.report[@"PreferredDERP"] integerValue];
+    NSInteger pid = TDReportInt(self.report, @"PreferredDERP");
     return pid > 0 ? [NSString stringWithFormat:@"#%ld", (long)pid] : TDLoc(@"field.none");
 }
 
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    if (self.loading && !self.report) return 1;
-    return self.report ? 2 : 0;
+    return self.report ? 2 : 1;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (self.loading && !self.report) return nil;
+    if (!self.report) return nil;
     return section == 0 ? TDLoc(@"netcheck.summary") : TDLoc(@"netcheck.derp_list");
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (self.loading && !self.report) return 1;
+    if (!self.report) return 1;
     if (section == 0) return 6;
     return (NSInteger)self.derpRows.count;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    if (self.loading && !self.report) {
-        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        cell.textLabel.text = TDLoc(@"netcheck.running");
-        cell.textLabel.textColor = [UIColor secondaryLabelColor];
-        UIActivityIndicatorView *sp = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-        [sp startAnimating];
-        cell.accessoryView = sp;
+    if (!self.report) {
+        if (self.loading) {
+            UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.textLabel.text = TDLoc(@"netcheck.running");
+            cell.textLabel.textColor = [UIColor secondaryLabelColor];
+            cell.accessoryView = [TDUI spinnerAccessory];
+            return cell;
+        }
+        UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+        cell.textLabel.text = TDLoc(@"alert.error");
+        cell.textLabel.textColor = [UIColor systemRedColor];
+        cell.detailTextLabel.text = self.lastErrorMessage ?: @"netcheck failed";
+        cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+        cell.detailTextLabel.numberOfLines = 0;
+        UIImageView *retryIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.clockwise"]];
+        retryIcon.tintColor = [UIColor systemBlueColor];
+        cell.accessoryView = retryIcon;
         return cell;
     }
 
@@ -169,15 +209,23 @@
         cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
 
         if (indexPath.row == 0) {
-            BOOL udp = [self.report[@"UDP"] boolValue];
+            BOOL udp = TDReportBool(self.report, @"UDP");
             cell.textLabel.text = TDLoc(@"netcheck.udp");
             cell.accessoryView = [TDUI statusDotViewWithText:udp ? TDLoc(@"netcheck.yes") : TDLoc(@"netcheck.no")
                                                        color:udp ? [UIColor systemGreenColor] : [UIColor systemRedColor]];
         } else if (indexPath.row == 1) {
-            BOOL hardNAT = [self.report[@"MappingVariesByDestIP"] boolValue];
+            NSNumber *varies = TDReportNumber(self.report, @"MappingVariesByDestIP");
             cell.textLabel.text = TDLoc(@"netcheck.nat_type");
-            cell.detailTextLabel.text = hardNAT ? TDLoc(@"netcheck.nat_hard") : TDLoc(@"netcheck.nat_easy");
-            cell.detailTextLabel.textColor = hardNAT ? [UIColor systemOrangeColor] : [UIColor systemGreenColor];
+            if (!varies) {
+                cell.detailTextLabel.text = TDLoc(@"netcheck.unknown");
+                cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            } else if (varies.boolValue) {
+                cell.detailTextLabel.text = TDLoc(@"netcheck.nat_hard");
+                cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
+            } else {
+                cell.detailTextLabel.text = TDLoc(@"netcheck.nat_easy");
+                cell.detailTextLabel.textColor = [UIColor systemGreenColor];
+            }
         } else if (indexPath.row == 2) {
             NSString *v4 = [self.report[@"GlobalV4"] isKindOfClass:[NSString class]] ? self.report[@"GlobalV4"] : @"";
             cell.textLabel.text = TDLoc(@"netcheck.ipv4");
@@ -213,6 +261,13 @@
     else if (r.latencyMs < 200.0) cell.detailTextLabel.textColor = [UIColor systemOrangeColor];
     else cell.detailTextLabel.textColor = [UIColor systemRedColor];
     return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (!self.report && !self.loading) {
+        [self runProbe];
+    }
 }
 
 @end

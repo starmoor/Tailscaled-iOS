@@ -1,6 +1,7 @@
 #import "TDCIDRInputViewController.h"
 #import "TDLocalization.h"
 #import "TDModels.h"
+#import <arpa/inet.h>
 
 @interface TDNumericSegmentField : UITextField
 @property (nonatomic, copy, nullable) void (^onBackspaceWhenEmpty)(void);
@@ -16,7 +17,9 @@
 }
 @end
 
-@interface TDCIDRInputViewController () <UITextFieldDelegate>
+@interface TDCIDRInputViewController () <UITextFieldDelegate> {
+    NSUInteger _prevV4Lengths[5];
+}
 @property (nonatomic, strong) UISegmentedControl *modeSegment;
 @property (nonatomic, strong) UIView *v4Pill;
 @property (nonatomic, strong) NSArray<TDNumericSegmentField *> *v4Fields; /* 4 octets + 1 prefix */
@@ -74,7 +77,12 @@
         tf.textAlignment = NSTextAlignmentCenter;
         tf.font = [UIFont monospacedSystemFontOfSize:16 weight:UIFontWeightMedium];
         tf.placeholder = placeholders[i];
-        if (i == 4) tf.text = @"24";
+        if (i == 4) {
+            tf.text = @"24";
+            _prevV4Lengths[i] = 2;
+        } else {
+            _prevV4Lengths[i] = 0;
+        }
         tf.translatesAutoresizingMaskIntoConstraints = NO;
         [tf.heightAnchor constraintEqualToConstant:40].active = YES;
         [tf addTarget:self action:@selector(onFieldEdited:) forControlEvents:UIControlEventEditingChanged];
@@ -142,6 +150,7 @@
     self.hintLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
     self.hintLabel.textColor = [UIColor secondaryLabelColor];
     self.hintLabel.textAlignment = NSTextAlignmentCenter;
+    self.hintLabel.numberOfLines = 0;
     self.hintLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.hintLabel];
 
@@ -169,7 +178,18 @@
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    [self.v4Fields[0] becomeFirstResponder];
+    if (self.modeSegment.selectedSegmentIndex == 0) {
+        [self.v4Fields[0] becomeFirstResponder];
+    } else {
+        [self.v6Field becomeFirstResponder];
+    }
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    [super traitCollectionDidChange:previousTraitCollection];
+    if ([self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previousTraitCollection]) {
+        [self validateState];
+    }
 }
 
 - (void)onModeChanged {
@@ -195,7 +215,13 @@
 - (void)onFieldEdited:(UITextField *)tf {
     NSInteger idx = tf.tag;
     NSString *t = tf.text ?: @"";
-    if (idx < 4 && t.length > 0) {
+    NSUInteger prevLen = (idx >= 0 && idx < 5) ? _prevV4Lengths[idx] : 0;
+    BOOL inserted = (t.length > prevLen);
+    if (idx >= 0 && idx < 5) {
+        _prevV4Lengths[idx] = t.length;
+    }
+
+    if (inserted && idx < 4 && t.length > 0) {
         NSInteger val = [t integerValue];
         if (t.length == 3 || (t.length == 2 && val > 25)) {
             [self.v4Fields[idx + 1] becomeFirstResponder];
@@ -220,27 +246,56 @@
     return v6.length > 0 ? v6 : nil;
 }
 
+- (BOOL)isDefaultRouteCIDR:(NSString *)cidr {
+    NSArray<NSString *> *parts = [cidr componentsSeparatedByString:@"/"];
+    if (parts.count != 2 || ![parts[1] isEqualToString:@"0"]) return NO;
+    NSString *ip = parts[0];
+    struct in_addr a4;
+    if (inet_pton(AF_INET, ip.UTF8String, &a4) == 1) {
+        return a4.s_addr == 0;
+    }
+    struct in6_addr a6;
+    if (inet_pton(AF_INET6, ip.UTF8String, &a6) == 1) {
+        return IN6_IS_ADDR_UNSPECIFIED(&a6) != 0;
+    }
+    return NO;
+}
+
 - (void)validateState {
+    BOOL isV4 = (self.modeSegment.selectedSegmentIndex == 0);
     BOOL anyFieldBad = NO;
-    if (self.modeSegment.selectedSegmentIndex == 0) {
+    if (isV4) {
         for (NSInteger i = 0; i < 5; i++) {
             UITextField *tf = self.v4Fields[i];
-            if (tf.text.length == 0) {
+            NSString *t = tf.text ?: @"";
+            if (t.length == 0) {
                 tf.textColor = [UIColor labelColor];
                 continue;
             }
-            NSInteger val = [tf.text integerValue];
+            BOOL leadingZero = (t.length > 1 && [t characterAtIndex:0] == '0');
+            NSInteger val = [t integerValue];
             NSInteger maxVal = (i == 4) ? 32 : 255;
-            BOOL bad = (val < 0 || val > maxVal);
+            BOOL bad = leadingZero || (val < 0 || val > maxVal);
             tf.textColor = bad ? [UIColor systemRedColor] : [UIColor labelColor];
             if (bad) anyFieldBad = YES;
         }
     }
+
     NSString *cidr = [self assembledCIDR];
-    BOOL valid = (cidr.length > 0 && [TDFormatters isValidCIDR:cidr]);
+    BOOL formatValid = (cidr.length > 0 && [TDFormatters isValidCIDR:cidr]);
+    BOOL isDefaultRoute = (formatValid && [self isDefaultRouteCIDR:cidr]);
+    BOOL valid = (formatValid && !isDefaultRoute);
     self.addBtn.enabled = valid;
-    self.v4Pill.layer.borderColor = anyFieldBad ? [UIColor systemRedColor].CGColor : [UIColor separatorColor].CGColor;
-    if (anyFieldBad || (cidr.length > 0 && !valid)) {
+
+    BOOL v4ShowError = isV4 && (anyFieldBad || (cidr.length > 0 && !valid));
+    BOOL v6ShowError = !isV4 && (cidr.length > 0 && !valid);
+    self.v4Pill.layer.borderColor = v4ShowError ? [UIColor systemRedColor].CGColor : [UIColor separatorColor].CGColor;
+    self.v6Field.layer.borderColor = v6ShowError ? [UIColor systemRedColor].CGColor : [UIColor separatorColor].CGColor;
+
+    if (isDefaultRoute) {
+        self.hintLabel.text = TDLoc(@"cidr.exit_node_hint");
+        self.hintLabel.textColor = [UIColor systemOrangeColor];
+    } else if (anyFieldBad || (cidr.length > 0 && !valid)) {
         self.hintLabel.text = TDLoc(@"alert.invalid_cidr");
         self.hintLabel.textColor = [UIColor systemRedColor];
     } else {
@@ -254,7 +309,7 @@
 
 - (void)onConfirm {
     NSString *cidr = [self assembledCIDR];
-    if (!cidr || ![TDFormatters isValidCIDR:cidr]) return;
+    if (!cidr || ![TDFormatters isValidCIDR:cidr] || [self isDefaultRouteCIDR:cidr]) return;
     void (^cb)(NSString *) = self.onAddCIDR;
     [self dismissViewControllerAnimated:YES completion:^{
         if (cb) cb(cidr);

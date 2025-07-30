@@ -35,6 +35,32 @@ static const char *g_route_bin = "route";
 static dispatch_queue_t g_queue = NULL;
 static dispatch_source_t g_debounce_timer = NULL;
 
+typedef enum {
+    ROUTE_STATUS_NO_UTUN = 0,
+    ROUTE_STATUS_HEALTHY,
+    ROUTE_STATUS_REPAIRED,
+    ROUTE_STATUS_FAILED,
+    ROUTE_STATUS_SKIPPED,
+} route_status_t;
+
+typedef struct {
+    char utun[IFNAMSIZ];
+    route_status_t v4;
+    route_status_t v6;
+    bool ok;
+} repair_result_t;
+
+static const char *route_status_str(route_status_t st) {
+    switch (st) {
+        case ROUTE_STATUS_HEALTHY:  return "healthy";
+        case ROUTE_STATUS_REPAIRED: return "repaired";
+        case ROUTE_STATUS_FAILED:   return "failed";
+        case ROUTE_STATUS_SKIPPED:  return "skipped";
+        case ROUTE_STATUS_NO_UTUN:
+        default:                    return "no_utun";
+    }
+}
+
 static void log_guard(const char *fmt, ...) {
     time_t now = time(NULL);
     struct tm tm_now;
@@ -151,8 +177,13 @@ static bool route_points_to_iface(const char *family_flag, const char *probe_ip,
 
     char buf[2048];
     size_t total = 0;
-    ssize_t n;
-    while (total + 1 < sizeof(buf) && (n = read(pipefd[0], buf + total, sizeof(buf) - 1 - total)) > 0) {
+    while (total + 1 < sizeof(buf)) {
+        ssize_t n = read(pipefd[0], buf + total, sizeof(buf) - 1 - total);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) break;
         total += (size_t)n;
     }
     buf[total] = '\0';
@@ -173,9 +204,9 @@ static bool route_points_to_iface(const char *family_flag, const char *probe_ip,
     return next == '\0' || next == '\n' || next == '\r' || next == ' ';
 }
 
-static void ensure_route(const char *family_flag, const char *cidr, const char *probe_ip, const char *ifname) {
+static route_status_t ensure_route(const char *family_flag, const char *cidr, const char *probe_ip, const char *ifname) {
     if (route_points_to_iface(family_flag, probe_ip, ifname)) {
-        return;
+        return ROUTE_STATUS_HEALTHY;
     }
 
     log_guard("route %s missing or drifted; restoring via %s", cidr, ifname);
@@ -190,48 +221,55 @@ static void ensure_route(const char *family_flag, const char *cidr, const char *
     int rc = run_route(add_argv);
     if (rc == 0) {
         log_guard("restored %s -> %s", cidr, ifname);
-    } else {
-        log_guard("failed to restore %s -> %s (rc=%d)", cidr, ifname, rc);
+        return ROUTE_STATUS_REPAIRED;
     }
+    log_guard("failed to restore %s -> %s (rc=%d)", cidr, ifname, rc);
+    return ROUTE_STATUS_FAILED;
 }
 
-static void check_and_repair(void) {
+static repair_result_t check_and_repair(void) {
+    repair_result_t res;
+    memset(&res, 0, sizeof(res));
+    res.v4 = ROUTE_STATUS_NO_UTUN;
+    res.v6 = ROUTE_STATUS_NO_UTUN;
+    res.ok = false;
+
     ts_utun_t utun;
     if (!find_tailscale_utun(&utun)) {
-        return;
+        return res;
     }
-    ensure_route("-inet", "100.64.0.0/10", "100.64.0.1", utun.ifname);
+
+    strlcpy(res.utun, utun.ifname, sizeof(res.utun));
+    res.v4 = ensure_route("-inet", "100.64.0.0/10", "100.64.0.1", utun.ifname);
     if (utun.has_ipv6_ula) {
-        ensure_route("-inet6", "fd7a:115c:a1e0::/48", "fd7a:115c:a1e0::1", utun.ifname);
+        res.v6 = ensure_route("-inet6", "fd7a:115c:a1e0::/48", "fd7a:115c:a1e0::1", utun.ifname);
+    } else {
+        res.v6 = ROUTE_STATUS_SKIPPED;
     }
+
+    bool v4_ok = (res.v4 == ROUTE_STATUS_HEALTHY || res.v4 == ROUTE_STATUS_REPAIRED);
+    bool v6_ok = (!utun.has_ipv6_ula || res.v6 == ROUTE_STATUS_HEALTHY || res.v6 == ROUTE_STATUS_REPAIRED);
+    res.ok = v4_ok && v6_ok;
+    return res;
 }
 
 static void schedule_check(uint64_t delay_ms) {
-    if (g_debounce_timer) {
-        dispatch_source_cancel(g_debounce_timer);
-        g_debounce_timer = NULL;
-    }
-    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, g_queue);
-    if (!timer) return;
-    g_debounce_timer = timer;
+    if (!g_debounce_timer) return;
     dispatch_source_set_timer(
-        timer,
+        g_debounce_timer,
         dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay_ms * NSEC_PER_MSEC)),
         DISPATCH_TIME_FOREVER,
         50 * NSEC_PER_MSEC
     );
-    dispatch_source_set_event_handler(timer, ^{
-        dispatch_source_cancel(timer);
-        if (g_debounce_timer == timer) {
-            g_debounce_timer = NULL;
-        }
-        check_and_repair();
-    });
-    dispatch_resume(timer);
+}
+
+static void print_usage(FILE *fp, const char *prog) {
+    fprintf(fp, "Usage: %s [--once] [--json] [--route-bin /path/to/route]\n", prog);
 }
 
 int main(int argc, char **argv) {
     bool once = false;
+    bool json_mode = false;
     const char *env_route = getenv("ROUTE_BIN");
     if (env_route && env_route[0] != '\0') {
         g_route_bin = env_route;
@@ -240,21 +278,57 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--once") == 0) {
             once = true;
-        } else if (strcmp(argv[i], "--route-bin") == 0 && i + 1 < argc) {
+        } else if (strcmp(argv[i], "--json") == 0) {
+            json_mode = true;
+        } else if (strcmp(argv[i], "--route-bin") == 0) {
+            if (i + 1 >= argc || argv[i + 1][0] == '\0') {
+                fprintf(stderr, "missing value for --route-bin\n");
+                print_usage(stderr, argv[0]);
+                return 2;
+            }
             g_route_bin = argv[++i];
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            printf("Usage: %s [--once] [--route-bin /path/to/route]\n", argv[0]);
+            print_usage(stdout, argv[0]);
             return 0;
+        } else {
+            fprintf(stderr, "unknown option: %s\n", argv[i]);
+            print_usage(stderr, argv[0]);
+            return 2;
         }
     }
 
     if (once) {
-        check_and_repair();
-        return 0;
+        repair_result_t res = check_and_repair();
+        if (json_mode) {
+            if (res.utun[0] != '\0') {
+                printf("{\"utun\":\"%s\",\"v4\":\"%s\",\"v6\":\"%s\",\"ok\":%s}\n",
+                       res.utun,
+                       route_status_str(res.v4),
+                       route_status_str(res.v6),
+                       res.ok ? "true" : "false");
+            } else {
+                printf("{\"utun\":null,\"v4\":\"%s\",\"v6\":\"%s\",\"ok\":%s}\n",
+                       route_status_str(res.v4),
+                       route_status_str(res.v6),
+                       res.ok ? "true" : "false");
+            }
+        }
+        return res.ok ? 0 : 1;
     }
 
     setvbuf(stderr, NULL, _IOLBF, 0);
     g_queue = dispatch_queue_create("com.starmoor.tailscale-ios.route-guard", DISPATCH_QUEUE_SERIAL);
+
+    g_debounce_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, g_queue);
+    if (!g_debounce_timer) {
+        log_guard("failed to create debounce timer");
+        return 1;
+    }
+    dispatch_source_set_timer(g_debounce_timer, DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 50 * NSEC_PER_MSEC);
+    dispatch_source_set_event_handler(g_debounce_timer, ^{
+        (void)check_and_repair();
+    });
+    dispatch_resume(g_debounce_timer);
 
     int token = 0;
     uint32_t status = notify_register_dispatch(
@@ -275,7 +349,7 @@ int main(int argc, char **argv) {
     signal(SIGUSR1, SIG_IGN);
     dispatch_source_t sigusr1 = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, g_queue);
     dispatch_source_set_event_handler(sigusr1, ^{
-        check_and_repair();
+        (void)check_and_repair();
     });
     dispatch_resume(sigusr1);
 

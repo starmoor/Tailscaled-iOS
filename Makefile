@@ -69,9 +69,14 @@ TAILSCALED_BIN := $(BUILD_DIR)/tailscaled
 TAILSCALE_BIN  := $(BUILD_DIR)/tailscale
 GUARD_BIN      := $(BUILD_DIR)/tailscale-route-guard
 HELPER_BIN     := $(BUILD_DIR)/taildesk-helper
+HELPER_SRCS    := $(wildcard helper/*.c)
+HELPER_HDRS    := $(wildcard helper/*.h)
 APP_DIR        := $(BUILD_DIR)/TailDesk.app
 APP_BIN        := $(APP_DIR)/TailDesk
 APP_SRCS       := $(wildcard app/*.m)
+APP_HDRS       := $(wildcard app/*.h)
+PATCH_FILES    := $(wildcard patches/*.patch)
+PATCH_STAMP    := $(BUILD_DIR)/.patched
 
 .PHONY: all fetch patch binaries app deb-rootless deb-roothide deb clean
 
@@ -82,7 +87,8 @@ fetch:
 		git clone --depth 1 --branch $(TAILSCALE_REF) https://github.com/tailscale/tailscale.git "$(TAILSCALE_DIR)"; \
 	fi
 
-patch: fetch
+$(PATCH_STAMP): $(PATCH_FILES) | $(BUILD_DIR)
+	@$(MAKE) fetch
 	@for p in patches/*.patch; do \
 		[ -f "$$p" ] || continue; \
 		if git -C "$(TAILSCALE_DIR)" apply --reverse --check "$(CURDIR)/$$p" >/dev/null 2>&1; then \
@@ -92,15 +98,18 @@ patch: fetch
 			git -C "$(TAILSCALE_DIR)" apply "$(CURDIR)/$$p"; \
 		fi; \
 	done
+	@touch $@
+
+patch: $(PATCH_STAMP)
 
 $(BUILD_DIR):
 	@mkdir -p $(BUILD_DIR)
 
-$(TAILSCALED_BIN): patch | $(BUILD_DIR)
+$(TAILSCALED_BIN): $(PATCH_STAMP) | $(BUILD_DIR)
 	@echo "[*] Building trimmed tailscaled ($(TAILSCALE_REF), iOS $(ARCH))..."
 	cd "$(TAILSCALE_DIR)" && $(GO_IOS_ENV) $(GO) build -trimpath -tags "$(TS_OMIT_TAGS)" -ldflags="-s -w" -o "$(CURDIR)/$@" ./cmd/tailscaled
 
-$(TAILSCALE_BIN): patch | $(BUILD_DIR)
+$(TAILSCALE_BIN): $(PATCH_STAMP) | $(BUILD_DIR)
 	@echo "[*] Building trimmed tailscale CLI ($(TAILSCALE_REF), iOS $(ARCH))..."
 	cd "$(TAILSCALE_DIR)" && $(GO_IOS_ENV) $(GO) build -trimpath -tags "$(TS_OMIT_TAGS)" -ldflags="-s -w" -o "$(CURDIR)/$@" ./cmd/tailscale
 
@@ -108,11 +117,11 @@ $(GUARD_BIN): watchdog/main.c | $(BUILD_DIR)
 	@echo "[*] Building tailscale-route-guard (iOS $(ARCH))..."
 	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(IOS_MIN) -O2 -Wall -Wextra -o $@ $<
 
-$(HELPER_BIN): helper/taildesk-helper.c | $(BUILD_DIR)
+$(HELPER_BIN): $(HELPER_SRCS) $(HELPER_HDRS) | $(BUILD_DIR)
 	@echo "[*] Building taildesk-helper (iOS $(ARCH))..."
-	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(IOS_MIN) -O2 -Wall -Wextra -o $@ $<
+	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(IOS_MIN) -O2 -Wall -Wextra -o $@ $(HELPER_SRCS)
 
-$(APP_BIN): $(APP_SRCS) app/Info.plist | $(BUILD_DIR)
+$(APP_BIN): $(APP_SRCS) $(APP_HDRS) app/Info.plist | $(BUILD_DIR)
 	@echo "[*] Building TailDesk.app (iOS $(ARCH))..."
 	@mkdir -p "$(APP_DIR)"
 	$(IOS_CC) -arch $(ARCH) -isysroot "$(SDK)" -miphoneos-version-min=$(IOS_MIN) \

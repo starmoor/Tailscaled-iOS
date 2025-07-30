@@ -112,6 +112,12 @@ Description: Background Tailscale daemon and control app for iOS
 EOF
 chmod 0644 "$STAGE/DEBIAN/control"
 
+replace_prefix() {
+    local file="$1"
+    sed "s|__PREFIX__|${PREFIX}|g" "$file" > "${file}.tmp"
+    mv "${file}.tmp" "$file"
+}
+
 cat > "$STAGE/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
@@ -124,11 +130,15 @@ PLIST="${PREFIX}/Library/LaunchDaemons/${LABEL}.plist"
 LDID_BIN="${PREFIX}/usr/bin/ldid"
 [ -x "$LDID_BIN" ] || LDID_BIN="$(command -v ldid 2>/dev/null || true)"
 
+sign_on_device() {
+    "$LDID_BIN" -Cadhoc -S"$ENT" "$1" 2>/dev/null || "$LDID_BIN" -S"$ENT" "$1" || true
+}
+
 if [ -n "$LDID_BIN" ] && [ -x "$LDID_BIN" ]; then
     for b in tailscaled tailscale tailscale-route-guard taildesk-helper; do
-        "$LDID_BIN" -Cadhoc -S"$ENT" "${LIBEXEC}/${b}" || true
+        sign_on_device "${LIBEXEC}/${b}"
     done
-    "$LDID_BIN" -Cadhoc -S"$ENT" "${APP}/TailDesk" || true
+    sign_on_device "${APP}/TailDesk"
 fi
 
 chown 0:0 "${LIBEXEC}/taildesk-helper" 2>/dev/null || true
@@ -143,11 +153,14 @@ uicache -p "$APP" >/dev/null 2>&1 || true
 
 if [ "$1" = "configure" ]; then
     launchctl bootout "system/${LABEL}" 2>/dev/null || true
-    launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl kickstart -k "system/${LABEL}" || true
+    if ! launchctl bootstrap system "$PLIST" 2>/dev/null; then
+        sleep 1
+        launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl kickstart -k "system/${LABEL}" || true
+    fi
 fi
 exit 0
 EOF
-sed -i '' "s|__PREFIX__|${PREFIX}|g" "$STAGE/DEBIAN/postinst"
+replace_prefix "$STAGE/DEBIAN/postinst"
 chmod 0755 "$STAGE/DEBIAN/postinst"
 
 cat > "$STAGE/DEBIAN/prerm" <<'EOF'
@@ -161,7 +174,7 @@ if [ "$1" = "remove" ] || [ "$1" = "upgrade" ]; then
 fi
 exit 0
 EOF
-sed -i '' "s|__PREFIX__|${PREFIX}|g" "$STAGE/DEBIAN/prerm"
+replace_prefix "$STAGE/DEBIAN/prerm"
 chmod 0755 "$STAGE/DEBIAN/prerm"
 
 cat > "$STAGE/DEBIAN/postrm" <<'EOF'
@@ -172,9 +185,16 @@ APP="${PREFIX}/Applications/TailDesk.app"
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
     uicache -u "$APP" >/dev/null 2>&1 || true
 fi
+if [ "$1" = "purge" ]; then
+    rm -f "${PREFIX}/var/run/tailscaled.sock" \
+          "${PREFIX}/var/log/tailscale-ios.log" \
+          "${PREFIX}/var/log/tailscale-route-guard.log" \
+          "${PREFIX}/etc/tailscale-ios.env"
+    rm -rf "${PREFIX}/var/lib/tailscale"
+fi
 exit 0
 EOF
-sed -i '' "s|__PREFIX__|${PREFIX}|g" "$STAGE/DEBIAN/postrm"
+replace_prefix "$STAGE/DEBIAN/postrm"
 chmod 0755 "$STAGE/DEBIAN/postrm"
 
 mkdir -p "$ROOT_DIR/dist"

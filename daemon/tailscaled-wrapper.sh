@@ -12,10 +12,27 @@ resolve_root() {
     fi
 }
 
+cap_log() {
+    _f="$1"
+    [ -f "$_f" ] || return 0
+    _sz="$(wc -c < "$_f" 2>/dev/null | tr -d ' ')"
+    case "$_sz" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    if [ "$_sz" -gt 4194304 ]; then
+        _tmp="${_f}.trim.$$"
+        if tail -c 524288 "$_f" > "$_tmp" 2>/dev/null; then
+            cat "$_tmp" > "$_f" 2>/dev/null || true
+        fi
+        rm -f "$_tmp"
+    fi
+}
+
 REAL_ROOT="$(resolve_root)"
 LIBEXEC="${REAL_ROOT}/usr/libexec/tailscale-ios"
 STATE_DIR="${REAL_ROOT}/var/lib/tailscale"
 RUN_DIR="${REAL_ROOT}/var/run"
+LOG_DIR="${REAL_ROOT}/var/log"
 SOCKET="${RUN_DIR}/tailscaled.sock"
 ENV_FILE="${REAL_ROOT}/etc/tailscale-ios.env"
 
@@ -30,9 +47,12 @@ if [ -r "$ENV_FILE" ]; then
     . "$ENV_FILE"
 fi
 
-mkdir -p "$STATE_DIR" "$RUN_DIR"
+mkdir -p "$STATE_DIR" "$RUN_DIR" "$LOG_DIR"
 chmod 700 "$STATE_DIR"
 rm -f "$SOCKET"
+
+cap_log "${LOG_DIR}/tailscale-ios.log"
+cap_log "${LOG_DIR}/tailscale-route-guard.log"
 
 GUARD_PID=""
 DAEMON_PID=""
@@ -54,7 +74,7 @@ if [ ! -x "$ROUTE_BIN" ]; then
     ROUTE_BIN="$(command -v route 2>/dev/null || printf 'route')"
 fi
 
-GUARD_LOG="${REAL_ROOT}/var/log/tailscale-route-guard.log"
+GUARD_LOG="${LOG_DIR}/tailscale-route-guard.log"
 if [ -x "${LIBEXEC}/tailscale-route-guard" ]; then
     "${LIBEXEC}/tailscale-route-guard" --route-bin "$ROUTE_BIN" >>"$GUARD_LOG" 2>&1 &
     GUARD_PID=$!

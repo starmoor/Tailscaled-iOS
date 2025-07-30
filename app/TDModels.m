@@ -145,7 +145,24 @@ static long long TDI64(id val) {
         }
     }
     if (activeExitID.length == 0 && [dict[@"ExitNodeStatus"] isKindOfClass:[NSDictionary class]]) {
-        activeExitID = TDStr(dict[@"ExitNodeStatus"][@"ID"]);
+        NSDictionary *exitStatus = dict[@"ExitNodeStatus"];
+        NSString *fallbackID = TDStr(exitStatus[@"ID"]);
+        if (fallbackID.length > 0) {
+            activeExitID = fallbackID;
+            for (TDPeer *peer in peers) {
+                if ([peer.nodeID isEqualToString:fallbackID]) {
+                    activeExit = peer.displayName;
+                    break;
+                }
+            }
+            if (activeExit.length == 0) {
+                NSArray *exitIPs = [exitStatus[@"TailscaleIPs"] isKindOfClass:[NSArray class]] ? exitStatus[@"TailscaleIPs"] : nil;
+                NSString *firstIP = (exitIPs.count > 0 && [exitIPs[0] isKindOfClass:[NSString class]]) ? exitIPs[0] : nil;
+                activeExit = firstIP.length > 0 ? firstIP : fallbackID;
+            }
+        } else {
+            activeExitID = nil;
+        }
     }
     [peers sortUsingComparator:^NSComparisonResult(TDPeer *a, TDPeer *b) {
         if (a.online != b.online) return a.online ? NSOrderedAscending : NSOrderedDescending;
@@ -184,6 +201,7 @@ static long long TDI64(id val) {
     p.routeAll = TDBool(dict[@"RouteAll"]);
     p.shieldsUp = TDBool(dict[@"ShieldsUp"]);
     p.hostname = TDStr(dict[@"Hostname"]);
+    p.controlURL = TDStr(dict[@"ControlURL"]);
     p.exitNodeID = TDStr(dict[@"ExitNodeID"]);
     p.exitNodeAllowLANAccess = TDBool(dict[@"ExitNodeAllowLANAccess"]);
     NSMutableArray<NSString *> *routes = [NSMutableArray array];
@@ -261,22 +279,28 @@ static long long TDI64(id val) {
     if (isoString.length == 0 || [isoString hasPrefix:@"0001-01-01"]) return @"—";
     static NSISO8601DateFormatter *fFrac = nil;
     static NSISO8601DateFormatter *fPlain = nil;
+    static NSDateFormatter *fFuture = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         fFrac = [NSISO8601DateFormatter new];
         fFrac.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
         fPlain = [NSISO8601DateFormatter new];
         fPlain.formatOptions = NSISO8601DateFormatWithInternetDateTime;
+        fFuture = [NSDateFormatter new];
+        fFuture.dateStyle = NSDateFormatterMediumStyle;
+        fFuture.timeStyle = NSDateFormatterNoStyle;
     });
-    NSDate *date = [fFrac dateFromString:isoString] ?: [fPlain dateFromString:isoString];
+    NSDate *date = nil;
+    @synchronized([TDFormatters class]) {
+        date = [fFrac dateFromString:isoString] ?: [fPlain dateFromString:isoString];
+    }
     if (!date) return isoString;
     NSTimeInterval diff = [[NSDate date] timeIntervalSinceDate:date];
     if (diff < 0) {
         /* Future date (e.g. KeyExpiry) */
-        NSDateFormatter *df = [NSDateFormatter new];
-        df.dateStyle = NSDateFormatterMediumStyle;
-        df.timeStyle = NSDateFormatterNoStyle;
-        return [df stringFromDate:date];
+        @synchronized([TDFormatters class]) {
+            return [fFuture stringFromDate:date];
+        }
     }
     if (diff < 60) return [NSString stringWithFormat:@"%ds", (int)diff];
     if (diff < 3600) return [NSString stringWithFormat:@"%dm", (int)(diff / 60)];
@@ -284,18 +308,37 @@ static long long TDI64(id val) {
     return [NSString stringWithFormat:@"%dd", (int)(diff / 86400)];
 }
 
+static BOOL TDIsStrictUnsignedDecimal(NSString *s) {
+    if (s.length == 0) return NO;
+    if (s.length > 1 && [s characterAtIndex:0] == '0') return NO;
+    for (NSUInteger i = 0; i < s.length; i++) {
+        unichar c = [s characterAtIndex:i];
+        if (c < '0' || c > '9') return NO;
+    }
+    return YES;
+}
+
 + (BOOL)isValidCIDR:(NSString *)cidr {
+    if (cidr.length == 0) return NO;
+    NSString *trimmed = [cidr stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (![cidr isEqualToString:trimmed]) return NO;
+
     NSArray<NSString *> *parts = [cidr componentsSeparatedByString:@"/"];
     if (parts.count != 2) return NO;
     NSString *ip = parts[0];
     NSString *prefixStr = parts[1];
-    if (prefixStr.length == 0) return NO;
-    NSScanner *sc = [NSScanner scannerWithString:prefixStr];
-    NSInteger prefix = -1;
-    if (![sc scanInteger:&prefix] || !sc.isAtEnd) return NO;
+    if (ip.length == 0 || prefixStr.length == 0 || prefixStr.length > 3) return NO;
+    if (!TDIsStrictUnsignedDecimal(prefixStr)) return NO;
+
+    NSInteger prefix = [prefixStr integerValue];
 
     struct in_addr addr4;
     if (inet_pton(AF_INET, ip.UTF8String, &addr4) == 1) {
+        NSArray<NSString *> *octets = [ip componentsSeparatedByString:@"."];
+        if (octets.count != 4) return NO;
+        for (NSString *octet in octets) {
+            if (!TDIsStrictUnsignedDecimal(octet)) return NO;
+        }
         return prefix >= 0 && prefix <= 32;
     }
     struct in6_addr addr6;

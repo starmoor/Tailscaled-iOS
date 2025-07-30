@@ -15,6 +15,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 /* Privileged LocalAPI calls routed via setuid-root taildesk-helper (PermitWrite) */
 - (void)patchPrefs:(NSDictionary *)maskedPrefs completion:(void (^)(TDPrefs * _Nullable prefs, NSError * _Nullable error))completion;
+/**
+ * Updates WantRunning. Always forces CorpDNS = NO for iOS system DNS and
+ * Shadowrocket coexistence.
+ */
 - (void)setWantRunning:(BOOL)running completion:(void (^)(NSError * _Nullable error))completion;
 - (void)disableCorpDNS:(nullable void (^)(NSError * _Nullable error))completion;
 - (void)startWithControlURL:(nullable NSString *)controlURL authKey:(nullable NSString *)authKey completion:(void (^)(NSError * _Nullable error))completion;

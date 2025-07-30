@@ -1,10 +1,88 @@
 #import "TDLocalAPIClient.h"
 #import "TDHelperClient.h"
 #import "TDPaths.h"
+#import <ctype.h>
+#import <errno.h>
+#import <stdlib.h>
 #import <sys/socket.h>
 #import <sys/time.h>
 #import <sys/un.h>
 #import <unistd.h>
+
+static const NSUInteger kTDMaxResponseBytes = 8 * 1024 * 1024;
+
+static NSError *TDLocalAPIError(NSInteger code, NSString *message) {
+    return [NSError errorWithDomain:@"TailDeskLocalAPI"
+                               code:code
+                           userInfo:@{NSLocalizedDescriptionKey: message ?: @"LocalAPI error"}];
+}
+
+static NSString *TDEscapePathSegment(NSString *raw) {
+    static NSCharacterSet *allowed = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSMutableCharacterSet *cs = [NSMutableCharacterSet alphanumericCharacterSet];
+        [cs addCharactersInString:@"-._~"];
+        allowed = [cs copy];
+    });
+    return [raw stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: raw;
+}
+
+static NSData * _Nullable TDDecodeChunked(NSData *raw) {
+    const uint8_t *bytes = raw.bytes;
+    NSUInteger len = raw.length;
+    NSUInteger pos = 0;
+    NSMutableData *out = [NSMutableData data];
+    BOOL sawTerminator = NO;
+
+    while (pos < len) {
+        const uint8_t *crlf = memmem(bytes + pos, len - pos, "\r\n", 2);
+        if (!crlf) return nil;
+        NSUInteger lineLen = (NSUInteger)(crlf - (bytes + pos));
+        char hexbuf[64];
+        if (lineLen == 0 || lineLen >= sizeof(hexbuf)) return nil;
+        memcpy(hexbuf, bytes + pos, lineLen);
+        hexbuf[lineLen] = '\0';
+
+        char *semi = strchr(hexbuf, ';');
+        if (semi) *semi = '\0';
+
+        char *start = hexbuf;
+        while (*start == ' ' || *start == '\t') start++;
+        char *end = start + strlen(start);
+        while (end > start && (end[-1] == ' ' || end[-1] == '\t')) {
+            *--end = '\0';
+        }
+        if (*start == '\0' || *start == '+' || *start == '-') return nil;
+
+        errno = 0;
+        char *endptr = NULL;
+        unsigned long chunkSize = strtoul(start, &endptr, 16);
+        if (errno == ERANGE || endptr == start || *endptr != '\0') {
+            return nil;
+        }
+
+        pos = (NSUInteger)(crlf - bytes) + 2;
+        if (chunkSize == 0) {
+            sawTerminator = YES;
+            break;
+        }
+        if (chunkSize > len - pos) {
+            return nil;
+        }
+        if (out.length > kTDMaxResponseBytes - chunkSize) {
+            return nil;
+        }
+        [out appendBytes:bytes + pos length:chunkSize];
+        pos += chunkSize;
+        if (len - pos < 2 || bytes[pos] != '\r' || bytes[pos + 1] != '\n') {
+            return nil;
+        }
+        pos += 2;
+    }
+
+    return sawTerminator ? out : nil;
+}
 
 @implementation TDLocalAPIClient {
     dispatch_queue_t _queue;
@@ -26,34 +104,6 @@
     return self;
 }
 
-static NSData *TDDecodeChunked(NSData *raw) {
-    const uint8_t *bytes = raw.bytes;
-    NSUInteger len = raw.length;
-    NSUInteger pos = 0;
-    NSMutableData *out = [NSMutableData data];
-    while (pos < len) {
-        const uint8_t *crlf = memmem(bytes + pos, len - pos, "\r\n", 2);
-        if (!crlf) break;
-        NSUInteger lineLen = (NSUInteger)(crlf - (bytes + pos));
-        char hexbuf[32];
-        if (lineLen >= sizeof(hexbuf)) break;
-        memcpy(hexbuf, bytes + pos, lineLen);
-        hexbuf[lineLen] = '\0';
-        char *semi = strchr(hexbuf, ';');
-        if (semi) *semi = '\0';
-        unsigned long chunkSize = strtoul(hexbuf, NULL, 16);
-        pos = (NSUInteger)(crlf - bytes) + 2;
-        if (chunkSize == 0) break;
-        if (pos + chunkSize > len) chunkSize = len - pos;
-        [out appendBytes:bytes + pos length:chunkSize];
-        pos += chunkSize;
-        if (pos + 2 <= len && bytes[pos] == '\r' && bytes[pos + 1] == '\n') {
-            pos += 2;
-        }
-    }
-    return out;
-}
-
 - (void)directRequestMethod:(NSString *)method
                        path:(NSString *)path
                     timeout:(int)timeoutSec
@@ -62,10 +112,14 @@ static NSData *TDDecodeChunked(NSData *raw) {
         NSString *sockPath = [TDPaths socketPath];
         int fd = socket(AF_UNIX, SOCK_STREAM, 0);
         if (fd < 0) {
-            NSError *err = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:@{NSLocalizedDescriptionKey: @"socket() failed"}];
+            int e = errno;
+            NSError *err = [NSError errorWithDomain:NSPOSIXErrorDomain code:e userInfo:@{NSLocalizedDescriptionKey: @"socket() failed"}];
             dispatch_async(dispatch_get_main_queue(), ^{ completion(0, nil, err); });
             return;
         }
+        int one = 1;
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+
         struct timeval tv = {.tv_sec = timeoutSec, .tv_usec = 0};
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
@@ -76,13 +130,17 @@ static NSData *TDDecodeChunked(NSData *raw) {
         const char *cpath = sockPath.UTF8String;
         if (!cpath || strlen(cpath) >= sizeof(addr.sun_path)) {
             close(fd);
-            NSError *err = [NSError errorWithDomain:@"TailDeskLocalAPI" code:-1 userInfo:@{NSLocalizedDescriptionKey: @"Invalid socket path"}];
+            NSError *err = TDLocalAPIError(-1, @"Invalid socket path");
             dispatch_async(dispatch_get_main_queue(), ^{ completion(0, nil, err); });
             return;
         }
         strcpy(addr.sun_path, cpath);
 
-        if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        int connRC;
+        do {
+            connRC = connect(fd, (struct sockaddr *)&addr, sizeof(addr));
+        } while (connRC != 0 && errno == EINTR);
+        if (connRC != 0) {
             int e = errno;
             close(fd);
             NSError *err = [NSError errorWithDomain:NSPOSIXErrorDomain code:e userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithUTF8String:strerror(e)]}];
@@ -96,9 +154,20 @@ static NSData *TDDecodeChunked(NSData *raw) {
         NSUInteger sent = 0;
         while (sent < reqData.length) {
             ssize_t n = write(fd, wbuf + sent, reqData.length - sent);
-            if (n <= 0) {
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                int e = errno;
                 close(fd);
-                NSError *err = [NSError errorWithDomain:NSPOSIXErrorDomain code:errno userInfo:@{NSLocalizedDescriptionKey: @"write() failed"}];
+                NSString *msg = (e == EAGAIN || e == EWOULDBLOCK)
+                    ? @"Request timed out"
+                    : [NSString stringWithFormat:@"write() failed: %s", strerror(e)];
+                NSError *err = [NSError errorWithDomain:NSPOSIXErrorDomain code:e userInfo:@{NSLocalizedDescriptionKey: msg}];
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(0, nil, err); });
+                return;
+            }
+            if (n == 0) {
+                close(fd);
+                NSError *err = TDLocalAPIError(-1, @"write() closed unexpectedly");
                 dispatch_async(dispatch_get_main_queue(), ^{ completion(0, nil, err); });
                 return;
             }
@@ -107,17 +176,34 @@ static NSData *TDDecodeChunked(NSData *raw) {
 
         NSMutableData *resp = [NSMutableData data];
         uint8_t rbuf[8192];
-        ssize_t rn;
-        while ((rn = read(fd, rbuf, sizeof(rbuf))) > 0) {
+        for (;;) {
+            ssize_t rn = read(fd, rbuf, sizeof(rbuf));
+            if (rn < 0) {
+                if (errno == EINTR) continue;
+                int e = errno;
+                close(fd);
+                NSString *msg = (e == EAGAIN || e == EWOULDBLOCK)
+                    ? @"Request timed out"
+                    : [NSString stringWithFormat:@"read() failed: %s", strerror(e)];
+                NSError *err = [NSError errorWithDomain:NSPOSIXErrorDomain code:e userInfo:@{NSLocalizedDescriptionKey: msg}];
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(0, nil, err); });
+                return;
+            }
+            if (rn == 0) break;
+            if ((NSUInteger)rn > kTDMaxResponseBytes || resp.length > kTDMaxResponseBytes - (NSUInteger)rn) {
+                close(fd);
+                NSError *err = TDLocalAPIError(-4, @"Response exceeded 8 MB limit");
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(0, nil, err); });
+                return;
+            }
             [resp appendBytes:rbuf length:(NSUInteger)rn];
-            if (resp.length > 8 * 1024 * 1024) break;
         }
         close(fd);
 
         const uint8_t *rbytes = resp.bytes;
         const uint8_t *sep = memmem(rbytes, resp.length, "\r\n\r\n", 4);
         if (!sep) {
-            NSError *err = [NSError errorWithDomain:@"TailDeskLocalAPI" code:-2 userInfo:@{NSLocalizedDescriptionKey: @"Malformed HTTP response"}];
+            NSError *err = TDLocalAPIError(-2, @"Malformed HTTP response");
             dispatch_async(dispatch_get_main_queue(), ^{ completion(0, nil, err); });
             return;
         }
@@ -125,16 +211,64 @@ static NSData *TDDecodeChunked(NSData *raw) {
         NSUInteger hdrLen = (NSUInteger)(sep - rbytes);
         NSString *hdrStr = [[NSString alloc] initWithBytes:rbytes length:hdrLen encoding:NSUTF8StringEncoding] ?: @"";
         NSInteger statusCode = 0;
+        BOOL isChunked = NO;
+        BOOL hasContentLength = NO;
+        NSUInteger contentLength = 0;
+
         NSArray<NSString *> *hdrLines = [hdrStr componentsSeparatedByString:@"\r\n"];
         if (hdrLines.count > 0) {
             NSArray<NSString *> *parts = [hdrLines[0] componentsSeparatedByString:@" "];
             if (parts.count >= 2) statusCode = [parts[1] integerValue];
         }
 
+        NSCharacterSet *ws = [NSCharacterSet whitespaceCharacterSet];
+        for (NSUInteger i = 1; i < hdrLines.count; i++) {
+            NSString *line = hdrLines[i];
+            NSRange colon = [line rangeOfString:@":"];
+            if (colon.location == NSNotFound) continue;
+            NSString *name = [[[line substringToIndex:colon.location] stringByTrimmingCharactersInSet:ws] lowercaseString];
+            NSString *value = [[line substringFromIndex:colon.location + 1] stringByTrimmingCharactersInSet:ws];
+            if ([name isEqualToString:@"transfer-encoding"]) {
+                for (NSString *tok in [value componentsSeparatedByString:@","]) {
+                    NSString *clean = [[tok stringByTrimmingCharactersInSet:ws] lowercaseString];
+                    if ([clean isEqualToString:@"chunked"]) {
+                        isChunked = YES;
+                    }
+                }
+            } else if ([name isEqualToString:@"content-length"] && value.length > 0) {
+                char *endptr = NULL;
+                errno = 0;
+                unsigned long long cl = strtoull(value.UTF8String, &endptr, 10);
+                if (errno == 0 && endptr != value.UTF8String && *endptr == '\0' && cl <= kTDMaxResponseBytes) {
+                    hasContentLength = YES;
+                    contentLength = (NSUInteger)cl;
+                }
+            }
+        }
+
         NSData *rawBody = [NSData dataWithBytes:sep + 4 length:resp.length - hdrLen - 4];
-        NSData *body = [[hdrStr lowercaseString] containsString:@"transfer-encoding: chunked"]
-                           ? TDDecodeChunked(rawBody)
-                           : rawBody;
+        NSData *body = nil;
+        if (isChunked) {
+            body = TDDecodeChunked(rawBody);
+            if (!body) {
+                NSError *err = TDLocalAPIError(-2, @"Malformed chunked HTTP response");
+                dispatch_async(dispatch_get_main_queue(), ^{ completion(0, nil, err); });
+                return;
+            }
+        } else {
+            if (hasContentLength) {
+                if (rawBody.length < contentLength) {
+                    NSError *err = TDLocalAPIError(-2, @"Truncated HTTP response");
+                    dispatch_async(dispatch_get_main_queue(), ^{ completion(0, nil, err); });
+                    return;
+                }
+                body = (rawBody.length > contentLength)
+                    ? [rawBody subdataWithRange:NSMakeRange(0, contentLength)]
+                    : rawBody;
+            } else {
+                body = rawBody;
+            }
+        }
 
         if (statusCode >= 200 && statusCode < 300) {
             dispatch_async(dispatch_get_main_queue(), ^{ completion(statusCode, body, nil); });
@@ -142,7 +276,7 @@ static NSData *TDDecodeChunked(NSData *raw) {
             NSString *msg = [[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding];
             msg = [msg stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
             if (msg.length == 0) msg = [NSString stringWithFormat:@"HTTP %ld", (long)statusCode];
-            NSError *err = [NSError errorWithDomain:@"TailDeskLocalAPI" code:statusCode userInfo:@{NSLocalizedDescriptionKey: msg}];
+            NSError *err = TDLocalAPIError(statusCode, msg);
             dispatch_async(dispatch_get_main_queue(), ^{ completion(statusCode, body, err); });
         }
     });
@@ -151,61 +285,65 @@ static NSData *TDDecodeChunked(NSData *raw) {
 - (void)fetchStatus:(void (^)(TDStatus * _Nullable status, NSError * _Nullable error))completion {
     [self directRequestMethod:@"GET" path:@"/localapi/v0/status" timeout:5 completion:^(NSInteger code, NSData *body, NSError *error) {
         if (error || !body) {
-            completion(nil, error);
+            completion(nil, error ?: TDLocalAPIError(-3, @"Empty status response"));
             return;
         }
         NSError *jerr = nil;
-        NSDictionary *dict = [NSJSONSerialization JSONObjectWithData:body options:0 error:&jerr];
-        if (![dict isKindOfClass:[NSDictionary class]]) {
-            completion(nil, jerr);
+        id obj = [NSJSONSerialization JSONObjectWithData:body options:0 error:&jerr];
+        if (![obj isKindOfClass:[NSDictionary class]]) {
+            completion(nil, jerr ?: TDLocalAPIError(-3, @"Unexpected status JSON format"));
             return;
         }
-        completion([TDStatus statusFromDict:dict], nil);
+        completion([TDStatus statusFromDict:(NSDictionary *)obj], nil);
     }];
 }
 
 - (void)fetchPrefs:(void (^)(TDPrefs * _Nullable prefs, NSError * _Nullable error))completion {
     [self directRequestMethod:@"GET" path:@"/localapi/v0/prefs" timeout:5 completion:^(NSInteger code, NSData *body, NSError *error) {
         if (error || !body) {
-            completion(nil, error);
+            completion(nil, error ?: TDLocalAPIError(-3, @"Empty prefs response"));
             return;
         }
         NSError *jerr = nil;
-        NSDictionary *dict = [NSJSONSerialization JSONObjectWithData:body options:0 error:&jerr];
-        if (![dict isKindOfClass:[NSDictionary class]]) {
-            completion(nil, jerr);
+        id obj = [NSJSONSerialization JSONObjectWithData:body options:0 error:&jerr];
+        if (![obj isKindOfClass:[NSDictionary class]]) {
+            completion(nil, jerr ?: TDLocalAPIError(-3, @"Unexpected prefs JSON format"));
             return;
         }
-        completion([TDPrefs prefsFromDict:dict], nil);
+        completion([TDPrefs prefsFromDict:(NSDictionary *)obj], nil);
     }];
 }
 
 - (void)fetchDERPMap:(void (^)(NSDictionary * _Nullable derpMap, NSError * _Nullable error))completion {
     [self directRequestMethod:@"GET" path:@"/localapi/v0/derpmap" timeout:5 completion:^(NSInteger code, NSData *data, NSError *error) {
         if (error || !data) {
-            completion(nil, error);
+            completion(nil, error ?: TDLocalAPIError(-3, @"Empty DERP map response"));
             return;
         }
-        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        completion([obj isKindOfClass:[NSDictionary class]] ? obj : nil, nil);
+        NSError *jerr = nil;
+        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&jerr];
+        if (![obj isKindOfClass:[NSDictionary class]]) {
+            completion(nil, jerr ?: TDLocalAPIError(-3, @"Unexpected DERP map JSON format"));
+            return;
+        }
+        completion((NSDictionary *)obj, nil);
     }];
 }
 
 - (void)pingIP:(NSString *)ip completion:(void (^)(TDPingResult * _Nullable result, NSError * _Nullable error))completion {
-    NSString *encoded = [ip stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-    NSString *path = [NSString stringWithFormat:@"/localapi/v0/ping?ip=%@&type=disco", encoded ?: ip];
+    NSString *path = [NSString stringWithFormat:@"/localapi/v0/ping?ip=%@&type=disco", TDEscapePathSegment(ip)];
     [self directRequestMethod:@"POST" path:path timeout:6 completion:^(NSInteger code, NSData *body, NSError *error) {
         if (error || !body) {
-            completion(nil, error);
+            completion(nil, error ?: TDLocalAPIError(-3, @"Empty ping response"));
             return;
         }
         NSError *jerr = nil;
-        NSDictionary *dict = [NSJSONSerialization JSONObjectWithData:body options:0 error:&jerr];
-        if (![dict isKindOfClass:[NSDictionary class]]) {
-            completion(nil, jerr);
+        id obj = [NSJSONSerialization JSONObjectWithData:body options:0 error:&jerr];
+        if (![obj isKindOfClass:[NSDictionary class]]) {
+            completion(nil, jerr ?: TDLocalAPIError(-3, @"Unexpected ping JSON format"));
             return;
         }
-        completion([TDPingResult pingFromDict:dict], nil);
+        completion([TDPingResult pingFromDict:(NSDictionary *)obj], nil);
     }];
 }
 
@@ -213,7 +351,7 @@ static NSData *TDDecodeChunked(NSData *raw) {
     NSError *jerr = nil;
     NSData *body = [NSJSONSerialization dataWithJSONObject:maskedPrefs options:0 error:&jerr];
     if (!body) {
-        completion(nil, jerr);
+        completion(nil, jerr ?: TDLocalAPIError(-3, @"Failed to encode prefs patch"));
         return;
     }
     [[TDHelperClient shared] localAPIWithMethod:@"PATCH" path:@"/localapi/v0/prefs" body:body completion:^(NSInteger code, NSData *respData, NSError *error) {
@@ -221,8 +359,17 @@ static NSData *TDDecodeChunked(NSData *raw) {
             completion(nil, error);
             return;
         }
-        NSDictionary *dict = respData.length > 0 ? [NSJSONSerialization JSONObjectWithData:respData options:0 error:nil] : nil;
-        completion([dict isKindOfClass:[NSDictionary class]] ? [TDPrefs prefsFromDict:dict] : nil, nil);
+        if (respData.length == 0) {
+            completion(nil, TDLocalAPIError(-3, @"Empty prefs response"));
+            return;
+        }
+        NSError *parseErr = nil;
+        id obj = [NSJSONSerialization JSONObjectWithData:respData options:0 error:&parseErr];
+        if (![obj isKindOfClass:[NSDictionary class]]) {
+            completion(nil, parseErr ?: TDLocalAPIError(-3, @"Unexpected prefs JSON format"));
+            return;
+        }
+        completion([TDPrefs prefsFromDict:(NSDictionary *)obj], nil);
     }];
 }
 
@@ -246,13 +393,18 @@ static NSData *TDDecodeChunked(NSData *raw) {
 
 - (void)startWithControlURL:(nullable NSString *)controlURL authKey:(nullable NSString *)authKey completion:(void (^)(NSError * _Nullable error))completion {
     [self directRequestMethod:@"GET" path:@"/localapi/v0/prefs" timeout:5 completion:^(NSInteger code, NSData *body, NSError *error) {
-        NSMutableDictionary *prefs = [NSMutableDictionary dictionary];
-        if (!error && body.length > 0) {
-            id obj = [NSJSONSerialization JSONObjectWithData:body options:0 error:nil];
-            if ([obj isKindOfClass:[NSDictionary class]]) {
-                [prefs addEntriesFromDictionary:(NSDictionary *)obj];
-            }
+        if (error || body.length == 0) {
+            completion(error ?: TDLocalAPIError(-3, @"Failed to read current prefs before start"));
+            return;
         }
+        NSError *parseErr = nil;
+        id obj = [NSJSONSerialization JSONObjectWithData:body options:0 error:&parseErr];
+        if (![obj isKindOfClass:[NSDictionary class]]) {
+            completion(parseErr ?: TDLocalAPIError(-3, @"Unexpected prefs JSON format"));
+            return;
+        }
+
+        NSMutableDictionary *prefs = [NSMutableDictionary dictionaryWithDictionary:(NSDictionary *)obj];
         prefs[@"CorpDNS"] = @NO;
         prefs[@"WantRunning"] = @YES;
         prefs[@"LoggedOut"] = @NO;
@@ -267,7 +419,7 @@ static NSData *TDDecodeChunked(NSData *raw) {
         NSError *jerr = nil;
         NSData *reqBody = [NSJSONSerialization dataWithJSONObject:opts options:0 error:&jerr];
         if (!reqBody) {
-            completion(jerr);
+            completion(jerr ?: TDLocalAPIError(-3, @"Failed to encode start options"));
             return;
         }
         [[TDHelperClient shared] localAPIWithMethod:@"POST" path:@"/localapi/v0/start" body:reqBody completion:^(NSInteger sc, NSData *respData, NSError *startErr) {
@@ -294,21 +446,35 @@ static NSData *TDDecodeChunked(NSData *raw) {
             completion(nil, nil, error);
             return;
         }
-        NSArray *arr = listData.length > 0 ? [NSJSONSerialization JSONObjectWithData:listData options:0 error:nil] : @[];
         NSMutableArray<TDProfile *> *profiles = [NSMutableArray array];
-        if ([arr isKindOfClass:[NSArray class]]) {
-            for (id item in arr) {
+        if (listData.length > 0) {
+            NSError *jerr = nil;
+            id arr = [NSJSONSerialization JSONObjectWithData:listData options:0 error:&jerr];
+            if (![arr isKindOfClass:[NSArray class]]) {
+                completion(nil, nil, jerr ?: TDLocalAPIError(-3, @"Unexpected profiles JSON format"));
+                return;
+            }
+            for (id item in (NSArray *)arr) {
                 if ([item isKindOfClass:[NSDictionary class]]) {
-                    [profiles addObject:[TDProfile profileFromDict:item]];
+                    [profiles addObject:[TDProfile profileFromDict:(NSDictionary *)item]];
                 }
             }
         }
         [[TDHelperClient shared] localAPIWithMethod:@"GET" path:@"/localapi/v0/profiles/current" body:nil completion:^(NSInteger c2, NSData *curData, NSError *e2) {
+            if (e2) {
+                completion(profiles, nil, e2);
+                return;
+            }
             NSString *curID = nil;
-            if (!e2 && curData.length > 0) {
-                NSDictionary *cd = [NSJSONSerialization JSONObjectWithData:curData options:0 error:nil];
-                if ([cd isKindOfClass:[NSDictionary class]] && [cd[@"ID"] isKindOfClass:[NSString class]]) {
-                    curID = cd[@"ID"];
+            if (curData.length > 0) {
+                NSError *cerr = nil;
+                id cd = [NSJSONSerialization JSONObjectWithData:curData options:0 error:&cerr];
+                if (![cd isKindOfClass:[NSDictionary class]]) {
+                    completion(profiles, nil, cerr ?: TDLocalAPIError(-3, @"Unexpected current profile JSON format"));
+                    return;
+                }
+                if ([((NSDictionary *)cd)[@"ID"] isKindOfClass:[NSString class]]) {
+                    curID = ((NSDictionary *)cd)[@"ID"];
                 }
             }
             completion(profiles, curID, nil);
@@ -317,8 +483,7 @@ static NSData *TDDecodeChunked(NSData *raw) {
 }
 
 - (void)switchProfile:(NSString *)profileID completion:(void (^)(NSError * _Nullable error))completion {
-    NSString *encoded = [profileID stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]];
-    NSString *path = [NSString stringWithFormat:@"/localapi/v0/profiles/%@", encoded ?: profileID];
+    NSString *path = [NSString stringWithFormat:@"/localapi/v0/profiles/%@", TDEscapePathSegment(profileID)];
     [[TDHelperClient shared] localAPIWithMethod:@"POST" path:path body:nil completion:^(NSInteger code, NSData *respData, NSError *error) {
         completion(error);
     }];
@@ -331,22 +496,10 @@ static NSData *TDDecodeChunked(NSData *raw) {
 }
 
 - (void)deleteProfile:(NSString *)profileID completion:(void (^)(NSError * _Nullable error))completion {
-    NSString *encoded = [profileID stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]];
-    NSString *path = [NSString stringWithFormat:@"/localapi/v0/profiles/%@", encoded ?: profileID];
+    NSString *path = [NSString stringWithFormat:@"/localapi/v0/profiles/%@", TDEscapePathSegment(profileID)];
     [[TDHelperClient shared] localAPIWithMethod:@"DELETE" path:path body:nil completion:^(NSInteger code, NSData *respData, NSError *error) {
         completion(error);
     }];
-}
-
-static NSString *TDEscapePathSegment(NSString *raw) {
-    static NSCharacterSet *allowed = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSMutableCharacterSet *cs = [NSMutableCharacterSet alphanumericCharacterSet];
-        [cs addCharactersInString:@"-._~"];
-        allowed = [cs copy];
-    });
-    return [raw stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: raw;
 }
 
 - (void)fetchWaitingFiles:(void (^)(NSArray<TDWaitingFile *> * _Nullable files, NSError * _Nullable error))completion {
@@ -355,12 +508,17 @@ static NSString *TDEscapePathSegment(NSString *raw) {
             completion(nil, error);
             return;
         }
-        id obj = respData.length > 0 ? [NSJSONSerialization JSONObjectWithData:respData options:0 error:nil] : @[];
         NSMutableArray<TDWaitingFile *> *out = [NSMutableArray array];
-        if ([obj isKindOfClass:[NSArray class]]) {
-            for (id item in obj) {
+        if (respData.length > 0) {
+            NSError *jerr = nil;
+            id obj = [NSJSONSerialization JSONObjectWithData:respData options:0 error:&jerr];
+            if (![obj isKindOfClass:[NSArray class]]) {
+                completion(nil, jerr ?: TDLocalAPIError(-3, @"Unexpected waiting files JSON format"));
+                return;
+            }
+            for (id item in (NSArray *)obj) {
                 if ([item isKindOfClass:[NSDictionary class]]) {
-                    [out addObject:[TDWaitingFile fileFromDict:item]];
+                    [out addObject:[TDWaitingFile fileFromDict:(NSDictionary *)item]];
                 }
             }
         }

@@ -51,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL routeAll;
 @property (nonatomic, assign) BOOL shieldsUp;
 @property (nonatomic, copy) NSString *hostname;
+@property (nonatomic, copy) NSString *controlURL;
 @property (nonatomic, copy) NSArray<NSString *> *advertiseRoutes;
 @property (nonatomic, copy) NSString *exitNodeID;
 @property (nonatomic, assign) BOOL exitNodeAllowLANAccess;

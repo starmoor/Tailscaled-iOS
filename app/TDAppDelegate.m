@@ -7,6 +7,7 @@
 
 @interface TDAppDelegate ()
 @property (nonatomic, strong) UITabBarController *tabController;
+@property (nonatomic, copy) NSArray<NSArray *> *tabEntries;
 @end
 
 @implementation TDAppDelegate
@@ -20,21 +21,29 @@
     UINavigationController *settingsNav = [[UINavigationController alloc] initWithRootViewController:[TDSettingsViewController new]];
     UINavigationController *logsNav = [[UINavigationController alloc] initWithRootViewController:[TDLogsViewController new]];
 
-    overviewNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:TDLoc(@"tab.overview")
-                                                           image:[UIImage systemImageNamed:@"network"]
-                                                             tag:0];
-    devicesNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:TDLoc(@"tab.devices")
-                                                          image:[UIImage systemImageNamed:@"laptopcomputer.and.iphone"]
-                                                            tag:1];
-    settingsNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:TDLoc(@"tab.settings")
-                                                           image:[UIImage systemImageNamed:@"slider.horizontal.3"]
-                                                             tag:2];
-    logsNav.tabBarItem = [[UITabBarItem alloc] initWithTitle:TDLoc(@"tab.logs")
-                                                       image:[UIImage systemImageNamed:@"doc.text.magnifyingglass"]
-                                                         tag:3];
+    NSArray<NSArray *> *specs = @[
+        @[overviewNav, @"tab.overview", @"network"],
+        @[devicesNav,  @"tab.devices",  @"laptopcomputer.and.iphone"],
+        @[settingsNav, @"tab.settings", @"slider.horizontal.3"],
+        @[logsNav,     @"tab.logs",     @"doc.text.magnifyingglass"],
+    ];
 
+    NSMutableArray<UIViewController *> *vcs = [NSMutableArray arrayWithCapacity:specs.count];
+    NSMutableArray<NSArray *> *entries = [NSMutableArray arrayWithCapacity:specs.count];
+    [specs enumerateObjectsUsingBlock:^(NSArray *spec, NSUInteger idx, BOOL *stop) {
+        UIViewController *vc = spec[0];
+        NSString *titleKey = spec[1];
+        NSString *iconName = spec[2];
+        vc.tabBarItem = [[UITabBarItem alloc] initWithTitle:TDLoc(titleKey)
+                                                      image:[UIImage systemImageNamed:iconName]
+                                                        tag:(NSInteger)idx];
+        [vcs addObject:vc];
+        [entries addObject:@[vc, titleKey]];
+    }];
+
+    self.tabEntries = entries;
     self.tabController = [UITabBarController new];
-    self.tabController.viewControllers = @[overviewNav, devicesNav, settingsNav, logsNav];
+    self.tabController.viewControllers = vcs;
     self.window.rootViewController = self.tabController;
     [self.window makeKeyAndVisible];
 
@@ -47,12 +56,10 @@
 
 - (void)onSettingsChanged {
     self.window.overrideUserInterfaceStyle = [TDPreferences interfaceStyle];
-    NSArray<UIViewController *> *vcs = self.tabController.viewControllers;
-    if (vcs.count == 4) {
-        vcs[0].tabBarItem.title = TDLoc(@"tab.overview");
-        vcs[1].tabBarItem.title = TDLoc(@"tab.devices");
-        vcs[2].tabBarItem.title = TDLoc(@"tab.settings");
-        vcs[3].tabBarItem.title = TDLoc(@"tab.logs");
+    for (NSArray *entry in self.tabEntries) {
+        UIViewController *vc = entry[0];
+        NSString *titleKey = entry[1];
+        vc.tabBarItem.title = TDLoc(titleKey);
     }
 }
 

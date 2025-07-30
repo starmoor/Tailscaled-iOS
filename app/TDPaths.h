@@ -7,9 +7,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSString *)jbroot;
 + (NSString *)socketPath;
 + (NSString *)helperPath;
-+ (NSString *)daemonLogPath;
-+ (NSString *)guardLogPath;
-+ (NSString *)envFilePath;
 
 @end
 

@@ -1,57 +1,6 @@
 #import "TDLocalization.h"
-#import <CoreImage/CoreImage.h>
 
-NSString * const TDAppVersion = @"0.2.0";
-NSString * const TDBundledTailscaleVersion = @"1.106.5";
-NSString * const TDSettingsDidChangeNotification = @"TDSettingsDidChangeNotification";
-
-static NSString * const kLangKey = @"TDLanguageOption";
-static NSString * const kThemeKey = @"TDThemeOption";
-
-@implementation TDPreferences
-
-+ (TDLanguageOption)language {
-    return (TDLanguageOption)[[NSUserDefaults standardUserDefaults] integerForKey:kLangKey];
-}
-
-+ (void)setLanguage:(TDLanguageOption)lang {
-    [[NSUserDefaults standardUserDefaults] setInteger:lang forKey:kLangKey];
-    [[NSNotificationCenter defaultCenter] postNotificationName:TDSettingsDidChangeNotification object:nil];
-}
-
-+ (TDThemeOption)theme {
-    return (TDThemeOption)[[NSUserDefaults standardUserDefaults] integerForKey:kThemeKey];
-}
-
-+ (void)setTheme:(TDThemeOption)theme {
-    [[NSUserDefaults standardUserDefaults] setInteger:theme forKey:kThemeKey];
-    [[NSNotificationCenter defaultCenter] postNotificationName:TDSettingsDidChangeNotification object:nil];
-}
-
-+ (UIUserInterfaceStyle)interfaceStyle {
-    switch ([self theme]) {
-        case TDThemeLight: return UIUserInterfaceStyleLight;
-        case TDThemeDark: return UIUserInterfaceStyleDark;
-        default: return UIUserInterfaceStyleUnspecified;
-    }
-}
-
-+ (NSString *)effectiveLangCode {
-    switch ([self language]) {
-        case TDLanguageZhHans: return @"zh";
-        case TDLanguageEn: return @"en";
-        case TDLanguageRu: return @"ru";
-        case TDLanguageSystem:
-        default: {
-            NSString *preferred = [[NSLocale preferredLanguages] firstObject] ?: @"en";
-            if ([preferred hasPrefix:@"zh"]) return @"zh";
-            if ([preferred hasPrefix:@"ru"]) return @"ru";
-            return @"en";
-        }
-    }
-}
-
-+ (NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *)table {
+static NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *TDLocalizationTable(void) {
     static NSDictionary *dict = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -76,15 +25,11 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"state.unknown": @"未知",
                 @"state.active": @"已共享",
                 @"state.inactive": @"未开启",
-                @"state.offering_exit": @"共享中",
                 @"state.unused": @"未使用",
-                @"action.connect": @"连接",
-                @"action.disconnect": @"断开",
                 @"action.login": @"登录账号",
                 @"action.open_browser": @"在 Safari 中打开",
                 @"action.copy_link": @"复制链接",
                 @"action.qr_code": @"显示二维码",
-                @"action.cancel_login": @"取消登录",
                 @"action.admin_console": @"打开 Tailscale Admin",
                 @"action.route_check": @"检测并修复路由",
                 @"action.route_check_sub": @"校验并恢复 iOS 内核 utun 路由表",
@@ -101,8 +46,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"action.copy_all": @"复制全部日志",
                 @"action.clear": @"清空日志",
                 @"action.wrap": @"自动换行",
-                @"action.refresh": @"刷新",
-                @"section.status": @"连接状态",
                 @"section.auth": @"登录认证",
                 @"section.this_device": @"本机信息",
                 @"section.health": @"健康告警",
@@ -117,7 +60,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"section.peer_conn": @"连接与流量",
                 @"section.peer_routes": @"路由与标签",
                 @"section.ping": @"延迟测试",
-                @"field.tailnet": @"Tailnet",
                 @"field.online": @"在线设备",
                 @"field.offer_exit_node": @"本机作为 Exit Node",
                 @"field.use_exit_node": @"全局 Exit Node",
@@ -142,7 +84,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"field.self": @"本机",
                 @"field.exit_badge": @"Exit Node",
                 @"field.direct": @"直连",
-                @"field.relay": @"DERP",
                 @"field.idle": @"空闲",
                 @"field.online_status": @"在线",
                 @"field.offline_status": @"离线",
@@ -157,11 +98,9 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"exitnode.title": @"全局 Exit Node",
                 @"exitnode.switched": @"已切换全局 Exit Node",
                 @"exitnode.cleared": @"已关闭全局 Exit Node",
-                @"exitnode.sheet_msg": @"两种模式互斥：可使用其他节点出口，或将本机共享为出口。",
                 @"exitnode.none": @"不使用",
                 @"exitnode.allow_lan": @"允许访问局域网",
                 @"exitnode.allow_lan_sub": @"启用全局 Exit Node 时保留本地局域网直连",
-                @"exitnode.empty": @"当前 Tailnet 中没有可用的 Exit Node",
                 @"exitnode.footer": @"全局 Exit Node 会接管本机全部出站流量。若同时开启 Shadowrocket，两者可能争抢默认路由，建议二选一；且因 AcceptDNS 已禁用，DNS 仍由系统解析。",
                 @"netcheck.title": @"网络诊断",
                 @"netcheck.sub": @"检测 UDP、NAT 类型与各 DERP 节点延迟",
@@ -204,7 +143,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"log.daemon": @"Tailscaled",
                 @"log.guard": @"路由守护",
                 @"log.empty": @"暂无日志",
-                @"log.filter_all": @"显示全部日志",
                 @"log.filter_err": @"仅看告警与错误",
                 @"ping.start": @"开始 Ping",
                 @"ping.pause": @"暂停",
@@ -233,8 +171,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"alert.restart_needed": @"端口已保存，是否立即重启后台服务使其生效？",
                 @"alert.invalid_cidr": @"请输入合法的 CIDR，例如 192.168.1.0/24",
                 @"alert.invalid_port": @"端口必须为 0 或 1024-65535",
-                @"update.title": @"版本检查",
-                @"update.checking": @"正在检查更新…",
                 @"update.up_to_date": @"当前已是最新版本",
                 @"update.available": @"发现上游新版本",
                 @"update.open_release": @"查看发布页",
@@ -242,7 +178,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"taildrop.section": @"Taildrop",
                 @"taildrop.send_file": @"发送文件",
                 @"taildrop.send_text": @"发送文字片段",
-                @"taildrop.send_text_placeholder": @"输入或粘贴要发送的文字",
                 @"taildrop.paste_clipboard": @"粘贴剪贴板",
                 @"taildrop.send": @"发送",
                 @"taildrop.sending": @"正在发送…",
@@ -252,9 +187,7 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"taildrop.copy_text": @"复制内容",
                 @"taildrop.share_save": @"分享 / 存储",
                 @"taildrop.downloading": @"正在读取…",
-                @"taildrop.delete_confirm": @"删除此文件？",
                 @"hostname.default_hint": @"留空则使用系统默认名称：%@",
-                @"cidr.presets": @"常用网段",
                 @"toast.switched": @"已切换账号",
                 @"login.continue": @"继续登录",
                 @"login.advanced": @"高级选项",
@@ -272,6 +205,9 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"login.success": @"登录成功",
                 @"login.timeout": @"获取登录链接超时，请检查网络或控制服务器地址。",
                 @"login.retry": @"重试",
+                @"login.back_to_setup": @"返回设置",
+                @"netcheck.unknown": @"未知",
+                @"cidr.exit_node_hint": @"默认路由请使用「作为出口节点」开关",
             },
             @"en": @{
                 @"tab.overview": @"Overview",
@@ -293,15 +229,11 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"state.unknown": @"Unknown",
                 @"state.active": @"Offering",
                 @"state.inactive": @"Off",
-                @"state.offering_exit": @"Offering",
                 @"state.unused": @"None",
-                @"action.connect": @"Connect",
-                @"action.disconnect": @"Disconnect",
                 @"action.login": @"Sign In",
                 @"action.open_browser": @"Open in Safari",
                 @"action.copy_link": @"Copy Link",
                 @"action.qr_code": @"Show QR Code",
-                @"action.cancel_login": @"Cancel Login",
                 @"action.admin_console": @"Open Tailscale Admin",
                 @"action.route_check": @"Check & Repair Routes",
                 @"action.route_check_sub": @"Verify and restore iOS kernel utun routes",
@@ -318,8 +250,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"action.copy_all": @"Copy All Logs",
                 @"action.clear": @"Clear Logs",
                 @"action.wrap": @"Line Wrap",
-                @"action.refresh": @"Refresh",
-                @"section.status": @"Status",
                 @"section.auth": @"Authentication",
                 @"section.this_device": @"This Device",
                 @"section.health": @"Health Warnings",
@@ -334,7 +264,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"section.peer_conn": @"Connection & Traffic",
                 @"section.peer_routes": @"Routes & Tags",
                 @"section.ping": @"Ping Test",
-                @"field.tailnet": @"Tailnet",
                 @"field.online": @"Online",
                 @"field.offer_exit_node": @"Offer Exit Node",
                 @"field.use_exit_node": @"Using Exit Node",
@@ -359,7 +288,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"field.self": @"This Device",
                 @"field.exit_badge": @"Exit Node",
                 @"field.direct": @"Direct",
-                @"field.relay": @"DERP",
                 @"field.idle": @"Idle",
                 @"field.online_status": @"Online",
                 @"field.offline_status": @"Offline",
@@ -374,11 +302,9 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"exitnode.title": @"Global Exit Node",
                 @"exitnode.switched": @"Global Exit Node updated",
                 @"exitnode.cleared": @"Global Exit Node disabled",
-                @"exitnode.sheet_msg": @"Mutually exclusive: route through another node, or share this device as an Exit Node.",
                 @"exitnode.none": @"None",
                 @"exitnode.allow_lan": @"Allow LAN Access",
                 @"exitnode.allow_lan_sub": @"Keep direct access to local network",
-                @"exitnode.empty": @"No Exit Nodes available in your Tailnet",
                 @"exitnode.footer": @"Routes all outbound traffic through the selected Exit Node. Avoid running alongside Shadowrocket to prevent default-route conflicts. DNS stays on the system resolver since AcceptDNS is disabled.",
                 @"netcheck.title": @"Network Diagnostics",
                 @"netcheck.sub": @"Test UDP, NAT type, and DERP latencies",
@@ -421,7 +347,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"log.daemon": @"Tailscaled",
                 @"log.guard": @"Route Guard",
                 @"log.empty": @"No logs yet",
-                @"log.filter_all": @"Show All Logs",
                 @"log.filter_err": @"Warnings & Errors Only",
                 @"ping.start": @"Start Ping",
                 @"ping.pause": @"Pause",
@@ -450,8 +375,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"alert.restart_needed": @"Port saved. Restart service now to apply?",
                 @"alert.invalid_cidr": @"Enter a valid CIDR such as 192.168.1.0/24",
                 @"alert.invalid_port": @"Port must be 0 or 1024-65535",
-                @"update.title": @"Version Check",
-                @"update.checking": @"Checking…",
                 @"update.up_to_date": @"Up to date",
                 @"update.available": @"Upstream update available",
                 @"update.open_release": @"View Release",
@@ -459,7 +382,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"taildrop.section": @"Taildrop",
                 @"taildrop.send_file": @"Send File",
                 @"taildrop.send_text": @"Send Text Snippet",
-                @"taildrop.send_text_placeholder": @"Type or paste text to send",
                 @"taildrop.paste_clipboard": @"Paste Clipboard",
                 @"taildrop.send": @"Send",
                 @"taildrop.sending": @"Sending…",
@@ -469,9 +391,7 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"taildrop.copy_text": @"Copy Text",
                 @"taildrop.share_save": @"Share / Save",
                 @"taildrop.downloading": @"Loading…",
-                @"taildrop.delete_confirm": @"Delete this file?",
                 @"hostname.default_hint": @"Leave blank to use system default: %@",
-                @"cidr.presets": @"Common Subnets",
                 @"toast.switched": @"Account switched",
                 @"login.continue": @"Continue to Sign In",
                 @"login.advanced": @"Advanced Options",
@@ -489,6 +409,9 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"login.success": @"Signed In",
                 @"login.timeout": @"Timed out waiting for sign-in link. Check your network or Control Server URL.",
                 @"login.retry": @"Retry",
+                @"login.back_to_setup": @"Back to Setup",
+                @"netcheck.unknown": @"Unknown",
+                @"cidr.exit_node_hint": @"Use the Advertise as Exit Node toggle for default routes",
             },
             @"ru": @{
                 @"tab.overview": @"Обзор",
@@ -510,15 +433,11 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"state.unknown": @"Неизвестно",
                 @"state.active": @"Активен",
                 @"state.inactive": @"Выкл",
-                @"state.offering_exit": @"Раздача",
                 @"state.unused": @"Не выбран",
-                @"action.connect": @"Подключить",
-                @"action.disconnect": @"Отключить",
                 @"action.login": @"Войти",
                 @"action.open_browser": @"Открыть в Safari",
                 @"action.copy_link": @"Копировать ссылку",
                 @"action.qr_code": @"Показать QR-код",
-                @"action.cancel_login": @"Отменить вход",
                 @"action.admin_console": @"Открыть Tailscale Admin",
                 @"action.route_check": @"Проверить и починить маршруты",
                 @"action.route_check_sub": @"Проверка и восстановление маршрутов utun",
@@ -535,8 +454,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"action.copy_all": @"Копировать весь журнал",
                 @"action.clear": @"Очистить журнал",
                 @"action.wrap": @"Перенос строк",
-                @"action.refresh": @"Обновить",
-                @"section.status": @"Статус",
                 @"section.auth": @"Авторизация",
                 @"section.this_device": @"Это устройство",
                 @"section.health": @"Предупреждения",
@@ -551,7 +468,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"section.peer_conn": @"Соединение и трафик",
                 @"section.peer_routes": @"Маршруты и теги",
                 @"section.ping": @"Проверка Ping",
-                @"field.tailnet": @"Tailnet",
                 @"field.online": @"В сети",
                 @"field.offer_exit_node": @"Как Exit Node",
                 @"field.use_exit_node": @"Глобальный Exit Node",
@@ -576,7 +492,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"field.self": @"Это устройство",
                 @"field.exit_badge": @"Exit Node",
                 @"field.direct": @"Напрямую",
-                @"field.relay": @"DERP",
                 @"field.idle": @"Ожидание",
                 @"field.online_status": @"В сети",
                 @"field.offline_status": @"Не в сети",
@@ -591,11 +506,9 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"exitnode.title": @"Глобальный Exit Node",
                 @"exitnode.switched": @"Глобальный Exit Node переключён",
                 @"exitnode.cleared": @"Глобальный Exit Node отключён",
-                @"exitnode.sheet_msg": @"Режимы взаимоисключающие: использовать чужой узел или раздавать сеть с этого устройства.",
                 @"exitnode.none": @"Не выбран",
                 @"exitnode.allow_lan": @"Доступ к локальной сети",
                 @"exitnode.allow_lan_sub": @"Сохранять прямой доступ к LAN",
-                @"exitnode.empty": @"В вашем Tailnet нет доступных Exit Node",
                 @"exitnode.footer": @"Направляет весь исходящий трафик через выбранный Exit Node. Не рекомендуется включать одновременно с Shadowrocket во избежание конфликта маршрутов. DNS остаётся системным (AcceptDNS отключён).",
                 @"netcheck.title": @"Диагностика сети",
                 @"netcheck.sub": @"Проверка UDP, типа NAT и задержки DERP",
@@ -638,7 +551,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"log.daemon": @"Tailscaled",
                 @"log.guard": @"Защита маршрутов",
                 @"log.empty": @"Журнал пуст",
-                @"log.filter_all": @"Показать всё",
                 @"log.filter_err": @"Только ошибки и предупреждения",
                 @"ping.start": @"Запустить Ping",
                 @"ping.pause": @"Пауза",
@@ -667,8 +579,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"alert.restart_needed": @"Порт сохранён. Перезапустить службу сейчас?",
                 @"alert.invalid_cidr": @"Введите корректный CIDR, например 192.168.1.0/24",
                 @"alert.invalid_port": @"Порт должен быть 0 или 1024–65535",
-                @"update.title": @"Проверка обновлений",
-                @"update.checking": @"Проверка…",
                 @"update.up_to_date": @"Установлена последняя версия",
                 @"update.available": @"Доступно обновление",
                 @"update.open_release": @"Открыть релиз",
@@ -676,7 +586,6 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"taildrop.section": @"Taildrop",
                 @"taildrop.send_file": @"Отправить файл",
                 @"taildrop.send_text": @"Отправить текст",
-                @"taildrop.send_text_placeholder": @"Введите или вставьте текст",
                 @"taildrop.paste_clipboard": @"Вставить из буфера",
                 @"taildrop.send": @"Отправить",
                 @"taildrop.sending": @"Отправка…",
@@ -686,9 +595,7 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"taildrop.copy_text": @"Копировать текст",
                 @"taildrop.share_save": @"Поделиться / Сохранить",
                 @"taildrop.downloading": @"Загрузка…",
-                @"taildrop.delete_confirm": @"Удалить этот файл?",
                 @"hostname.default_hint": @"Оставьте пустым для системного имени: %@",
-                @"cidr.presets": @"Типовые подсети",
                 @"toast.switched": @"Аккаунт переключён",
                 @"login.continue": @"Продолжить вход",
                 @"login.advanced": @"Дополнительно",
@@ -706,246 +613,18 @@ static NSString * const kThemeKey = @"TDThemeOption";
                 @"login.success": @"Вход выполнен",
                 @"login.timeout": @"Не удалось получить ссылку для входа. Проверьте сеть или URL сервера.",
                 @"login.retry": @"Повторить",
+                @"login.back_to_setup": @"Назад к настройке",
+                @"netcheck.unknown": @"Неизвестно",
+                @"cidr.exit_node_hint": @"Используйте переключатель «Точка выхода» для маршрутов по умолчанию",
             },
         };
     });
     return dict;
 }
 
-+ (NSString *)localized:(NSString *)key {
-    NSString *code = [self effectiveLangCode];
-    NSDictionary *langTable = [self table][code] ?: [self table][@"en"];
-    return langTable[key] ?: [self table][@"en"][key] ?: key;
+NSString *TDLoc(NSString *key) {
+    NSString *code = [TDPreferences effectiveLangCode];
+    NSDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *table = TDLocalizationTable();
+    NSDictionary<NSString *, NSString *> *langTable = table[code] ?: table[@"en"];
+    return langTable[key] ?: table[@"en"][key] ?: key;
 }
-
-@end
-
-@implementation TDUI
-
-+ (void)showToast:(NSString *)message inView:(UIView *)view {
-    if (!view || message.length == 0) return;
-    UILabel *label = [UILabel new];
-    label.text = message;
-    label.textColor = [UIColor whiteColor];
-    label.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.80];
-    label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    label.textAlignment = NSTextAlignmentCenter;
-    label.layer.cornerRadius = 16;
-    label.clipsToBounds = YES;
-    label.alpha = 0;
-
-    CGSize sz = [label sizeThatFits:CGSizeMake(view.bounds.size.width - 64, 44)];
-    CGFloat w = MAX(sz.width + 28, 96);
-    CGFloat h = MAX(sz.height + 14, 34);
-    label.frame = CGRectMake((view.bounds.size.width - w) / 2.0,
-                             view.bounds.size.height - view.safeAreaInsets.bottom - h - 24,
-                             w, h);
-    label.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin;
-    [view addSubview:label];
-
-    [UIView animateWithDuration:0.18 animations:^{
-        label.alpha = 1.0;
-    } completion:^(BOOL finished) {
-        [UIView animateWithDuration:0.25 delay:1.4 options:0 animations:^{
-            label.alpha = 0.0;
-        } completion:^(BOOL done) {
-            [label removeFromSuperview];
-        }];
-    }];
-}
-
-+ (void)copyText:(NSString *)text inView:(UIView *)view {
-    if (text.length == 0) return;
-    [UIPasteboard generalPasteboard].string = text;
-    UISelectionFeedbackGenerator *fb = [UISelectionFeedbackGenerator new];
-    [fb selectionChanged];
-    [self showToast:[NSString stringWithFormat:@"%@: %@", TDLoc(@"toast.copied"), text] inView:view];
-}
-
-+ (nullable UIImage *)qrImageForString:(NSString *)text size:(CGFloat)size {
-    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
-    CIFilter *filter = [CIFilter filterWithName:@"CIQRCodeGenerator"];
-    if (!filter) return nil;
-    [filter setValue:data forKey:@"inputMessage"];
-    [filter setValue:@"M" forKey:@"inputCorrectionLevel"];
-    CIImage *ciImg = filter.outputImage;
-    if (!ciImg) return nil;
-
-    CGFloat scale = size / CGRectGetWidth(ciImg.extent);
-    CIImage *scaled = [ciImg imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)];
-    CIContext *ctx = [CIContext contextWithOptions:nil];
-    CGImageRef cgImg = [ctx createCGImage:scaled fromRect:scaled.extent];
-    if (!cgImg) return nil;
-    UIImage *img = [UIImage imageWithCGImage:cgImg];
-    CGImageRelease(cgImg);
-    return img;
-}
-
-+ (void)presentQRCodeForURL:(NSString *)urlString from:(UIViewController *)vc {
-    UIViewController *sheet = [UIViewController new];
-    sheet.view.backgroundColor = [UIColor systemBackgroundColor];
-    sheet.title = TDLoc(@"action.qr_code");
-
-    UIImage *qr = [self qrImageForString:urlString size:240];
-    UIImageView *iv = [[UIImageView alloc] initWithImage:qr];
-    iv.contentMode = UIViewContentModeScaleAspectFit;
-    iv.layer.magnificationFilter = kCAFilterNearest;
-    iv.translatesAutoresizingMaskIntoConstraints = NO;
-
-    UILabel *lbl = [UILabel new];
-    lbl.text = urlString;
-    lbl.font = [UIFont monospacedSystemFontOfSize:12 weight:UIFontWeightRegular];
-    lbl.textColor = [UIColor secondaryLabelColor];
-    lbl.numberOfLines = 0;
-    lbl.textAlignment = NSTextAlignmentCenter;
-    lbl.translatesAutoresizingMaskIntoConstraints = NO;
-
-    [sheet.view addSubview:iv];
-    [sheet.view addSubview:lbl];
-    [NSLayoutConstraint activateConstraints:@[
-        [iv.centerXAnchor constraintEqualToAnchor:sheet.view.centerXAnchor],
-        [iv.centerYAnchor constraintEqualToAnchor:sheet.view.centerYAnchor constant:-36],
-        [iv.widthAnchor constraintEqualToConstant:240],
-        [iv.heightAnchor constraintEqualToConstant:240],
-        [lbl.topAnchor constraintEqualToAnchor:iv.bottomAnchor constant:20],
-        [lbl.leadingAnchor constraintEqualToAnchor:sheet.view.leadingAnchor constant:24],
-        [lbl.trailingAnchor constraintEqualToAnchor:sheet.view.trailingAnchor constant:-24],
-    ]];
-
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:sheet];
-    sheet.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
-                                                                                            target:vc
-                                                                                            action:@selector(dismissModalIfPresented)];
-    [vc presentViewController:nav animated:YES completion:nil];
-}
-
-+ (NSString *)friendlyErrorMessage:(NSString *)raw {
-    if (raw.length == 0) return @"";
-    NSString *low = raw.lowercaseString;
-    NSString *hint = nil;
-    if ([low containsString:@"no such file"] || [low containsString:@"connection refused"] ||
-        [low containsString:@"connect failed"] || [low containsString:@"socket"]) {
-        hint = TDLoc(@"err.daemon_unreachable");
-    } else if ([low containsString:@"timed out"] || [low containsString:@"timeout"]) {
-        hint = TDLoc(@"err.timeout");
-    } else if ([low containsString:@"cannot advertise"] && [low containsString:@"exit node"]) {
-        hint = TDLoc(@"err.exit_conflict");
-    } else if ([low containsString:@"not logged in"] || [low containsString:@"needslogin"]) {
-        hint = TDLoc(@"err.not_logged_in");
-    } else if ([low containsString:@"route-check failed"]) {
-        hint = TDLoc(@"err.route_check_failed");
-    }
-    if (hint.length > 0) {
-        return [NSString stringWithFormat:@"%@\n\n%@", hint, raw];
-    }
-    return raw;
-}
-
-+ (void)presentError:(NSString *)message from:(UIViewController *)vc {
-    NSString *display = [self friendlyErrorMessage:message];
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:TDLoc(@"alert.error")
-                                                                message:display
-                                                         preferredStyle:UIAlertControllerStyleAlert];
-    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.confirm") style:UIAlertActionStyleDefault handler:nil]];
-    [vc presentViewController:ac animated:YES completion:nil];
-}
-
-+ (void)presentInfoTitle:(NSString *)title message:(NSString *)message from:(UIViewController *)vc {
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:title
-                                                                message:message
-                                                         preferredStyle:UIAlertControllerStyleAlert];
-    [ac addAction:[UIAlertAction actionWithTitle:TDLoc(@"action.confirm") style:UIAlertActionStyleDefault handler:nil]];
-    [vc presentViewController:ac animated:YES completion:nil];
-}
-
-+ (UIView *)copyAccessoryWithTarget:(id)target action:(SEL)action tag:(NSInteger)tag {
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
-    btn.tag = tag;
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightMedium];
-    [btn setImage:[UIImage systemImageNamed:@"doc.on.doc" withConfiguration:cfg] forState:UIControlStateNormal];
-    btn.tintColor = [UIColor secondaryLabelColor];
-    btn.frame = CGRectMake(0, 0, 32, 32);
-    [btn addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
-    return btn;
-}
-
-+ (UIView *)externalLinkAccessory {
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
-    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.up.right.square" withConfiguration:cfg]];
-    iv.tintColor = [UIColor tertiaryLabelColor];
-    iv.contentMode = UIViewContentModeScaleAspectFit;
-    iv.frame = CGRectMake(0, 0, 20, 20);
-    return iv;
-}
-
-+ (UIView *)statusDotViewWithText:(NSString *)text color:(UIColor *)color {
-    UIView *container = [UIView new];
-    UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 8, 8)];
-    dot.backgroundColor = color;
-    dot.layer.cornerRadius = 4;
-
-    UILabel *lbl = [UILabel new];
-    lbl.text = text;
-    lbl.font = [UIFont systemFontOfSize:15 weight:UIFontWeightRegular];
-    lbl.textColor = [UIColor secondaryLabelColor];
-    [lbl sizeToFit];
-
-    CGFloat h = MAX(20, lbl.bounds.size.height);
-    dot.frame = CGRectMake(0, (h - 8) / 2.0, 8, 8);
-    lbl.frame = CGRectMake(14, (h - lbl.bounds.size.height) / 2.0, lbl.bounds.size.width, lbl.bounds.size.height);
-    container.frame = CGRectMake(0, 0, CGRectGetMaxX(lbl.frame), h);
-    [container addSubview:dot];
-    [container addSubview:lbl];
-    return container;
-}
-
-+ (UIView *)pillBadgeWithText:(NSString *)text color:(UIColor *)color {
-    UILabel *lbl = [UILabel new];
-    lbl.text = text;
-    lbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
-    lbl.textColor = color;
-    lbl.backgroundColor = [color colorWithAlphaComponent:0.14];
-    lbl.textAlignment = NSTextAlignmentCenter;
-    lbl.layer.cornerRadius = 6;
-    lbl.clipsToBounds = YES;
-    CGSize sz = [lbl sizeThatFits:CGSizeMake(120, 22)];
-    lbl.frame = CGRectMake(0, 0, sz.width + 12, 20);
-    return lbl;
-}
-
-+ (UIView *)switchWithInfoAccessoryOn:(BOOL)isOn
-                              enabled:(BOOL)enabled
-                                  tag:(NSInteger)tag
-                               target:(id)target
-                         switchAction:(SEL)switchAction
-                           infoAction:(SEL)infoAction {
-    UIButton *infoBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    infoBtn.tag = tag;
-    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:16 weight:UIImageSymbolWeightRegular];
-    [infoBtn setImage:[UIImage systemImageNamed:@"info.circle" withConfiguration:cfg] forState:UIControlStateNormal];
-    infoBtn.tintColor = [UIColor secondaryLabelColor];
-    infoBtn.frame = CGRectMake(0, 0, 30, 31);
-    [infoBtn addTarget:target action:infoAction forControlEvents:UIControlEventTouchUpInside];
-
-    UISwitch *sw = [UISwitch new];
-    sw.tag = tag;
-    sw.on = isOn;
-    sw.enabled = enabled;
-    [sw addTarget:target action:switchAction forControlEvents:UIControlEventValueChanged];
-    sw.frame = CGRectMake(36, 0, sw.bounds.size.width, sw.bounds.size.height);
-
-    CGFloat h = MAX(31, sw.bounds.size.height);
-    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 36 + sw.bounds.size.width, h)];
-    infoBtn.center = CGPointMake(15, h / 2.0);
-    [box addSubview:infoBtn];
-    [box addSubview:sw];
-    return box;
-}
-
-@end
-
-@implementation UIViewController (TDModalDismiss)
-- (void)dismissModalIfPresented {
-    [self dismissViewControllerAnimated:YES completion:nil];
-}
-@end

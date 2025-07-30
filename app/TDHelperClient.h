@@ -4,6 +4,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface TDHelperResult : NSObject
 @property (nonatomic, assign) int exitCode;
+@property (nonatomic, copy) NSData *stdoutData;
 @property (nonatomic, copy) NSString *stdoutString;
 @property (nonatomic, copy) NSString *stderrString;
 @end

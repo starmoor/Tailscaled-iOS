@@ -1,0 +1,54 @@
+{
+  "minVersion": "0.1",
+  "class": "DepictionTabView",
+  "tintColor": "#2563EB",
+  "tabs": [
+    {
+      "class": "DepictionStackView",
+      "tabname": "详情",
+      "views": [
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "**TailDesk（tailscaled for iOS）**\n\niOS 后台 Tailscale 服务与控制 App，与 VPN 可同时打开。\n\n基于官方 Tailscale（`v1.106.5`）打少量 iOS 补丁构建，切换 Wi-Fi / 蜂窝网络时自动维护组网路由。"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "### 主要功能\n\n- 后台常驻运行，支持开机自启与手动启停\n- 设备列表、实时 Ping、扫码登录、多账号切换与 Headscale\n- 双向 Exit Node 与子网路由（接收与广播）\n- Taildrop 文件与文本互传\n- 本地网络诊断 `netcheck`\n- 支持简体中文、English、Русский"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "### 环境要求\n\n- 需要越狱 iOS 15+（支持 `roothide` `iphoneos-arm64e` 与 `rootless` `iphoneos-arm64`）\n- 默认不接管系统 DNS，避免与其他 VPN 冲突\n- 登录状态跨版本升级保留"
+        },
+        {
+          "class": "DepictionTableButtonView",
+          "title": "项目主页（GitHub）",
+          "action": "https://github.com/starmoor/tailscaled-ios",
+          "openExternal": true
+        }
+      ]
+    },
+    {
+      "class": "DepictionStackView",
+      "tabname": "更新日志",
+      "views": [
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "### 0.2.0\n\n- 新增 TailDesk 控制 App（概览、设备、设置、日志）\n- 新增 Taildrop 收件箱与文件 / 文本发送\n- 新增本地 `netcheck`、全局 Exit Node 选择与实时资源监控\n- 新增实时 Ping、CIDR 子网编辑、多账号切换与 Headscale / Auth Key 登录\n- 支持简体中文、English、Русский 三语"
+        },
+        {
+          "class": "DepictionSeparatorView"
+        },
+        {
+          "class": "DepictionMarkdownView",
+          "markdown": "### 0.1.0\n\n- 首个版本：支持 rootless 与 roothide 的常驻 `tailscaled`（`v1.106.5`）与路由守护进程"
+        }
+      ]
+    }
+  ]
+}
